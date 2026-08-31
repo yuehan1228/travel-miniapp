@@ -1,0 +1,10 @@
+{
+  "miniprogramRoot": "./",
+  "projectname": "travel-miniapp",
+  "appid": "touristappid",
+  "compileType": "miniprogram",
+  "setting": {
+    "es6": true,
+    "minified": false
+  }
+}
