@@ -2,9 +2,21 @@ import Fastify, { type FastifyError, type FastifyServerOptions } from 'fastify';
 import type { ServerConfig } from './config.js';
 import type { Database } from './db/client.js';
 import { AppError } from './errors.js';
+import { createAuthHook } from './modules/auth/auth.plugin.js';
 import { authRoutes } from './modules/auth/auth.routes.js';
 import { AuthService } from './modules/auth/auth.service.js';
+import { tripRoutes } from './modules/trips/trip.routes.js';
+import { generationRoutes } from './modules/trips/generation.routes.js';
+import { TripService } from './modules/trips/trip.service.js';
+import { weatherRoutes } from './modules/weather/weather.routes.js';
+import { WeatherService } from './modules/weather/weather.service.js';
+import { WeatherRepository } from './modules/weather/weather.repository.js';
+import { poiRoutes } from './modules/pois/poi.routes.js';
+import { PoiService } from './modules/pois/poi.service.js';
+import { PoiRepository } from './modules/pois/poi.repository.js';
 import type { WechatProvider } from './providers/wechat/wechat.provider.js';
+import { StubWeatherProvider, type WeatherProvider } from './providers/weather/weather-provider.js';
+import { StubMapProvider, type MapProvider } from './providers/map/map-provider.js';
 
 const healthResponseSchema = {
   type: 'object',
@@ -28,6 +40,10 @@ export type AppDependencies =
   | {
       database?: Database;
       wechatProvider?: WechatProvider;
+      weatherProvider?: WeatherProvider;
+      weatherService?: WeatherService;
+      mapProvider?: MapProvider;
+      poiService?: PoiService;
       config?: Partial<ServerConfig>;
     };
 
@@ -105,14 +121,45 @@ export function buildApp(
   });
 
   if (dependencies && !('isReady' in dependencies)) {
-    const { database, wechatProvider, config } = dependencies;
-    if (database && wechatProvider && config?.jwtSecret) {
-      const authService = new AuthService(database.db, wechatProvider, {
-        jwtSecret: config.jwtSecret,
-        jwtExpiresInSeconds: config.jwtExpiresInSeconds ?? 7 * 24 * 3600
-      });
+    const {
+      database,
+      wechatProvider,
+      weatherProvider,
+      weatherService,
+      mapProvider,
+      poiService,
+      config
+    } = dependencies;
 
-      app.register(authRoutes, { prefix: '/api/v1/auth', authService });
+    if (database && config?.jwtSecret) {
+      const authHook = createAuthHook(config.jwtSecret);
+
+      if (wechatProvider) {
+        const authService = new AuthService(database.db, wechatProvider, {
+          jwtSecret: config.jwtSecret,
+          jwtExpiresInSeconds: config.jwtExpiresInSeconds ?? 7 * 24 * 3600
+        });
+
+        app.register(authRoutes, { prefix: '/api/v1/auth', authService });
+      }
+
+      const tripService = new TripService(database.db);
+      app.register(tripRoutes, { prefix: '/api/v1', tripService, authHook });
+      app.register(generationRoutes, { prefix: '/api/v1', tripService, authHook });
+
+      const finalWeatherService = weatherService ?? (() => {
+        const weatherProviderInstance = weatherProvider ?? new StubWeatherProvider();
+        const weatherRepo = new WeatherRepository(database.db);
+        return new WeatherService(weatherProviderInstance, weatherRepo);
+      })();
+      app.register(weatherRoutes, { prefix: '/api/v1', weatherService: finalWeatherService, authHook });
+
+      const finalPoiService = poiService ?? (() => {
+        const mapProviderInstance = mapProvider ?? new StubMapProvider();
+        const poiRepo = new PoiRepository(database.db);
+        return new PoiService(mapProviderInstance, poiRepo);
+      })();
+      app.register(poiRoutes, { prefix: '/api/v1', poiService: finalPoiService, authHook });
     }
   }
 

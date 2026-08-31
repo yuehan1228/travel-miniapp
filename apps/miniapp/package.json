@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "taro build --type weapp --watch",
     "build": "taro build --type weapp",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --import ./test/setup.mjs --test test/*.test.ts"
   },
   "dependencies": {
     "@travel-miniapp/schemas": "workspace:*",

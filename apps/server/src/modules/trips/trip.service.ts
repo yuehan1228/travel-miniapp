@@ -1,0 +1,246 @@
+import type {
+  CreateTripInput,
+  GenerateTripResponseData,
+  GenerationStatus,
+  ListTripsQuery,
+  TripDetail,
+  TripListResponseData,
+  TripSummary
+} from '@travel-miniapp/schemas';
+import type { DatabaseClient } from '../../db/client.js';
+import type { Trip } from '../../db/schema/trips.js';
+import { AppError } from '../../errors.js';
+import { JobRepository } from '../../worker/job.repository.js';
+import {
+  createTripDraft,
+  findTripById,
+  findTripByIdAndUserId,
+  listTripsByUserId,
+  softDeleteTrip,
+  type CreateTripDraftInput
+} from './trip.repository.js';
+import { findTripVersionByTripIdAndVersion } from './trip-version.repository.js';
+import { mapTripDetail } from './trip-detail.mapper.js';
+
+export function formatTripSummary(trip: Trip): TripSummary {
+  return {
+    id: trip.id,
+    destinationName: trip.destinationName,
+    destinationAdcode: trip.destinationAdcode,
+    destinationCityCode: trip.destinationCityCode,
+    destinationLocation: {
+      latitude: trip.destinationLatitude,
+      longitude: trip.destinationLongitude
+    },
+    startDate: typeof trip.startDate === 'string' ? trip.startDate : (trip.startDate as any).toISOString().slice(0, 10),
+    endDate: typeof trip.endDate === 'string' ? trip.endDate : (trip.endDate as any).toISOString().slice(0, 10),
+    peopleCount: trip.peopleCount,
+    departureCity: trip.departureCity ?? null,
+    budgetTotal: trip.budgetTotal ? Number(trip.budgetTotal) : null,
+    preferences: (trip.preferences as any) ?? [],
+    pace: trip.pace as any,
+    transportPreference: trip.transportPreference as any,
+    additionalRequirements: trip.additionalRequirements ?? null,
+    status: trip.status as any,
+    currentVersion: trip.currentVersion,
+    createdAt: trip.createdAt.toISOString(),
+    updatedAt: trip.updatedAt.toISOString()
+  };
+}
+
+export class TripService {
+  constructor(private readonly db: DatabaseClient) {}
+
+  async createDraft(userId: string, input: CreateTripInput): Promise<TripSummary> {
+    const start = new Date(input.startDate + 'T00:00:00Z');
+    const end = new Date(input.endDate + 'T00:00:00Z');
+
+    if (isNaN(start.getTime()) || isNaN(end.getTime())) {
+      throw new AppError('VALIDATION_ERROR', 400, 'Invalid date format');
+    }
+
+    if (input.endDate < input.startDate) {
+      throw new AppError('VALIDATION_ERROR', 400, 'End date cannot be earlier than start date');
+    }
+
+    const todayStr = new Date().toISOString().slice(0, 10);
+    if (input.startDate < todayStr) {
+      throw new AppError('DATE_IN_PAST', 400, 'Start date cannot be in the past');
+    }
+
+    const durationDays = Math.round((end.getTime() - start.getTime()) / (86400 * 1000)) + 1;
+    if (durationDays > 10) {
+      throw new AppError('TRIP_TOO_LONG', 400, 'Trip duration cannot exceed 10 days');
+    }
+
+    const trimmedDestination = input.destination.trim();
+    if (!trimmedDestination) {
+      throw new AppError('VALIDATION_ERROR', 400, 'Destination cannot be empty');
+    }
+
+    const draftInput: CreateTripDraftInput = {
+      userId,
+      destinationName: trimmedDestination,
+      destinationAdcode: '000000',
+      destinationCityCode: '0000',
+      destinationLatitude: 0,
+      destinationLongitude: 0,
+      startDate: input.startDate,
+      endDate: input.endDate,
+      peopleCount: input.peopleCount,
+      departureCity: input.departureCity?.trim() ?? null,
+      budgetTotal: input.budget !== undefined ? input.budget.toFixed(2) : null,
+      preferences: input.preferences,
+      pace: input.pace,
+      transportPreference: input.transportPreference,
+      additionalRequirements: input.additionalRequirements?.trim() ?? null
+    };
+
+    const trip = await createTripDraft(this.db, draftInput);
+    return formatTripSummary(trip);
+  }
+
+  async getTripDetail(userId: string, tripId: string): Promise<TripDetail> {
+    const trip = await findTripByIdAndUserId(this.db, tripId, userId);
+    if (!trip) {
+      const anyTrip = await findTripById(this.db, tripId);
+      if (anyTrip) {
+        throw new AppError('TRIP_FORBIDDEN', 403, 'Access denied to this trip');
+      }
+      throw new AppError('TRIP_NOT_FOUND', 404, 'Trip not found');
+    }
+
+    let currentVersionRecord = null;
+    if (trip.currentVersion > 0) {
+      currentVersionRecord = await findTripVersionByTripIdAndVersion(
+        this.db,
+        tripId,
+        trip.currentVersion
+      );
+    }
+
+    return mapTripDetail(trip, currentVersionRecord);
+  }
+
+  async listTrips(userId: string, query: ListTripsQuery = {}): Promise<TripListResponseData> {
+    const limit = query.limit ?? 20;
+
+    let cursorUpdatedAt: Date | undefined;
+    let cursorId: string | undefined;
+
+    if (query.cursor) {
+      try {
+        const decoded = Buffer.from(query.cursor, 'base64url').toString('utf8');
+        const parsed = JSON.parse(decoded);
+        if (parsed.updatedAt && parsed.id) {
+          cursorUpdatedAt = new Date(parsed.updatedAt);
+          cursorId = parsed.id;
+        }
+      } catch {
+        // ignore invalid cursor
+      }
+    }
+
+    const items = await listTripsByUserId(this.db, userId, {
+      limit,
+      cursorUpdatedAt,
+      cursorId
+    });
+
+    let nextCursor: string | null = null;
+    if (items.length === limit) {
+      const lastItem = items[items.length - 1];
+      nextCursor = Buffer.from(
+        JSON.stringify({
+          updatedAt: lastItem.updatedAt.toISOString(),
+          id: lastItem.id
+        })
+      ).toString('base64url');
+    }
+
+    return {
+      items: items.map(formatTripSummary),
+      nextCursor
+    };
+  }
+
+  async deleteTrip(userId: string, tripId: string): Promise<void> {
+    const trip = await findTripByIdAndUserId(this.db, tripId, userId);
+    if (!trip) {
+      const anyTrip = await findTripById(this.db, tripId);
+      if (anyTrip) {
+        throw new AppError('TRIP_FORBIDDEN', 403, 'Access denied to this trip');
+      }
+      throw new AppError('TRIP_NOT_FOUND', 404, 'Trip not found');
+    }
+
+    if (trip.status === 'generating') {
+      throw new AppError('TRIP_BUSY', 409, 'Cannot delete trip while generating');
+    }
+
+    await softDeleteTrip(this.db, tripId, userId);
+  }
+
+  async createGenerationJob(
+    userId: string,
+    tripId: string,
+    jobRepo = new JobRepository(this.db)
+  ): Promise<GenerateTripResponseData> {
+    const trip = await findTripByIdAndUserId(this.db, tripId, userId);
+    if (!trip) {
+      const anyTrip = await findTripById(this.db, tripId);
+      if (anyTrip) {
+        throw new AppError('TRIP_FORBIDDEN', 403, 'Access denied to this trip');
+      }
+      throw new AppError('TRIP_NOT_FOUND', 404, 'Trip not found');
+    }
+
+    const job = await jobRepo.createJob({
+      tripId,
+      requestedBy: userId,
+      jobType: 'generate'
+    });
+
+    return {
+      jobId: job.id,
+      status: job.status as any
+    };
+  }
+
+  async getGenerationStatus(
+    userId: string,
+    tripId: string,
+    jobRepo = new JobRepository(this.db)
+  ): Promise<GenerationStatus> {
+    const trip = await findTripByIdAndUserId(this.db, tripId, userId);
+    if (!trip) {
+      const anyTrip = await findTripById(this.db, tripId);
+      if (anyTrip) {
+        throw new AppError('TRIP_FORBIDDEN', 403, 'Access denied to this trip');
+      }
+      throw new AppError('TRIP_NOT_FOUND', 404, 'Trip not found');
+    }
+
+    const job = await jobRepo.getLatestJobByTripId(tripId);
+    if (!job) {
+      throw new AppError('GENERATION_JOB_NOT_FOUND', 404, 'No generation job found for this trip');
+    }
+
+    const retryable = job.status === 'failed' || job.status === 'succeeded';
+
+    return {
+      jobId: job.id,
+      tripId: job.tripId,
+      status: job.status as any,
+      stage: job.stage as any,
+      progress: job.progress,
+      retryable,
+      errorCode: job.errorCode ?? null,
+      errorMessage: job.errorMessage ?? null,
+      createdAt: job.createdAt.toISOString(),
+      updatedAt: job.updatedAt.toISOString()
+    };
+  }
+}
+
+

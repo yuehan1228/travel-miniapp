@@ -10,3 +10,4 @@ coverage/
 .codegraph/
 .codex/
 .vscode/
+.taro*

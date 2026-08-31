@@ -1,0 +1,172 @@
+.trip-summary-card {
+  background-color: #ffffff;
+  border-radius: 24px;
+  padding: 24px;
+  margin-bottom: 20px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.04);
+  border: 1px solid #f1f5f9;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+
+  &--ready {
+    border-left: 6px solid #16a34a;
+  }
+
+  &--generating {
+    border-left: 6px solid #2563eb;
+    background-color: #fcfdff;
+  }
+
+  &--queued {
+    border-left: 6px solid #0284c7;
+  }
+
+  &--draft {
+    border-left: 6px solid #94a3b8;
+  }
+
+  &--failed {
+    border-left: 6px solid #dc2626;
+  }
+
+  &:active {
+    opacity: 0.92;
+    transform: scale(0.99);
+  }
+}
+
+.card-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.card-dest-box {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.card-dest-name {
+  font-size: 34px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.card-dept-name {
+  font-size: 22px;
+  color: #94a3b8;
+}
+
+.status-tag {
+  padding: 6px 14px;
+  border-radius: 12px;
+
+  &__text {
+    font-size: 22px;
+    font-weight: 600;
+  }
+
+  &--ready {
+    background-color: #dcfce7;
+    .status-tag__text {
+      color: #15803d;
+    }
+  }
+
+  &--generating {
+    background-color: #dbeafe;
+    .status-tag__text {
+      color: #1d4ed8;
+    }
+  }
+
+  &--queued {
+    background-color: #e0f2fe;
+    .status-tag__text {
+      color: #0369a1;
+    }
+  }
+
+  &--draft {
+    background-color: #f1f5f9;
+    .status-tag__text {
+      color: #475569;
+    }
+  }
+
+  &--failed {
+    background-color: #fee2e2;
+    .status-tag__text {
+      color: #b91c1c;
+    }
+  }
+
+  &--default {
+    background-color: #f1f5f9;
+    .status-tag__text {
+      color: #64748b;
+    }
+  }
+}
+
+.card-date-row {
+  display: flex;
+  align-items: center;
+}
+
+.card-date-text {
+  font-size: 24px;
+  color: #475569;
+}
+
+.card-tags-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.card-pref-pill {
+  background-color: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 4px 12px;
+
+  &__text {
+    font-size: 20px;
+    color: #475569;
+  }
+}
+
+.card-tags-more {
+  font-size: 20px;
+  color: #94a3b8;
+}
+
+.card-footer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-top: 1px solid #f1f5f9;
+  padding-top: 10px;
+}
+
+.card-budget-text {
+  font-size: 22px;
+  font-weight: 600;
+  color: #d97706;
+}
+
+.card-created-text {
+  font-size: 20px;
+  color: #94a3b8;
+}
+
+.card-arrow-link {
+  font-size: 22px;
+  font-weight: 600;
+  color: #4f46e5;
+}
+

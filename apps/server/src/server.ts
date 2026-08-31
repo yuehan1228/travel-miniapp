@@ -2,6 +2,10 @@ import { buildApp } from './app.js';
 import { loadConfig } from './config.js';
 import { createDatabase } from './db/client.js';
 import { HttpWechatProvider } from './providers/wechat/wechat.provider.js';
+import { QWeatherProvider } from './providers/weather/qweather.provider.js';
+import { StubWeatherProvider } from './providers/weather/weather-provider.js';
+import { AMapProvider } from './providers/map/amap.provider.js';
+import { StubMapProvider } from './providers/map/map-provider.js';
 
 async function main() {
   const config = loadConfig();
@@ -10,6 +14,18 @@ async function main() {
     appId: config.wechatAppId ?? '',
     appSecret: config.wechatAppSecret ?? ''
   });
+  const weatherProvider = config.qweatherApiKey
+    ? new QWeatherProvider({
+        apiKey: config.qweatherApiKey,
+        apiHost: config.qweatherApiHost
+      })
+    : new StubWeatherProvider();
+  const mapProvider = config.amapApiKey
+    ? new AMapProvider({
+        apiKey: config.amapApiKey,
+        apiHost: config.amapApiHost
+      })
+    : new StubMapProvider();
 
   const app = buildApp(
     {
@@ -20,7 +36,7 @@ async function main() {
         }
       }
     },
-    { database, wechatProvider, config }
+    { database, wechatProvider, weatherProvider, config }
   );
 
   const shutdown = async () => {

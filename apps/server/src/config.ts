@@ -6,6 +6,10 @@ export interface ServerConfig {
   jwtExpiresInSeconds: number;
   wechatAppId?: string;
   wechatAppSecret?: string;
+  qweatherApiKey?: string;
+  qweatherApiHost?: string;
+  amapApiKey?: string;
+  amapApiHost?: string;
 }
 
 function required(env: NodeJS.ProcessEnv, name: string): string {
@@ -35,6 +39,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     jwtSecret: required(env, 'JWT_SECRET'),
     jwtExpiresInSeconds: jwtExpiresIn,
     wechatAppId: env.WECHAT_APP_ID,
-    wechatAppSecret: env.WECHAT_APP_SECRET
+    wechatAppSecret: env.WECHAT_APP_SECRET,
+    qweatherApiKey: env.QWEATHER_API_KEY,
+    qweatherApiHost: env.QWEATHER_API_HOST,
+    amapApiKey: env.AMAP_API_KEY,
+    amapApiHost: env.AMAP_API_HOST
   };
 }

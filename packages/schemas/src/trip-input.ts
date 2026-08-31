@@ -47,7 +47,7 @@ export const CreateTripInputSchema = Type.Object({
   endDate: DateStringSchema,
   peopleCount: Type.Integer({ minimum: 1, maximum: 20 }),
   departureCity: Type.Optional(Type.String({ minLength: 1, maxLength: 50 })),
-  budget: Type.Optional(Type.Number({ minimum: 0, maximum: 1_000_000, multipleOf: 0.01 })),
+  budget: Type.Optional(Type.Number({ minimum: 0, maximum: 1_000_000 })),
   preferences: Type.Array(UserPreferenceSchema, { minItems: 0, maxItems: 15, uniqueItems: true }),
   pace: TravelPaceSchema,
   transportPreference: TransportPreferenceSchema,

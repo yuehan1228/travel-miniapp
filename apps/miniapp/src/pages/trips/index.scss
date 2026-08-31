@@ -1,0 +1,41 @@
+.trips-page-container {
+  min-height: 100vh;
+  background-color: #f8fafc;
+  padding: 24px;
+  box-sizing: border-box;
+}
+
+.trips-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 20px;
+  padding: 4px 8px;
+}
+
+.trips-title {
+  font-size: 36px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.trips-count {
+  font-size: 24px;
+  color: #64748b;
+}
+
+.trips-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.trips-footer-status {
+  padding: 24px 0 40px;
+  text-align: center;
+}
+
+.status-text {
+  font-size: 22px;
+  color: #94a3b8;
+}
+

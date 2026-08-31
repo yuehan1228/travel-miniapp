@@ -15,6 +15,34 @@
       "when": 1788155290670,
       "tag": "0001_users",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1788158540978,
+      "tag": "0002_plain_stingray",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1788161676612,
+      "tag": "0003_plain_hardball",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1788165446673,
+      "tag": "0004_unique_wild_pack",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1788178631381,
+      "tag": "0005_glossy_wrecker",
+      "breakpoints": true
     }
   ]
 }

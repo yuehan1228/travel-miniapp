@@ -1,0 +1,150 @@
+.profile-page-container {
+  min-height: 100vh;
+  background-color: #f8fafc;
+  padding: 24px;
+  box-sizing: border-box;
+}
+
+.user-card {
+  background: linear-gradient(135deg, #4f46e5 0%, #3b82f6 100%);
+  border-radius: 28px;
+  padding: 36px 28px;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  margin-bottom: 24px;
+  box-shadow: 0 8px 24px rgba(79, 70, 229, 0.15);
+}
+
+.avatar-box {
+  width: 108px;
+  height: 108px;
+  border-radius: 50%;
+  background-color: rgba(255, 255, 255, 0.25);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 4px solid rgba(255, 255, 255, 0.4);
+}
+
+.avatar-icon {
+  font-size: 56px;
+}
+
+.user-info {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.user-name {
+  font-size: 36px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.user-desc {
+  font-size: 22px;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.menu-group {
+  background-color: #ffffff;
+  border-radius: 24px;
+  padding: 8px 0;
+  margin-bottom: 24px;
+  border: 1px solid #f1f5f9;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.03);
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 24px 28px;
+  border-bottom: 1px solid #f8fafc;
+
+  &:last-child {
+    border-bottom: none;
+  }
+
+  &:active {
+    background-color: #f8fafc;
+  }
+}
+
+.menu-item-left {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.menu-icon {
+  font-size: 36px;
+}
+
+.menu-title {
+  font-size: 30px;
+  font-weight: 600;
+  color: #1e293b;
+}
+
+.menu-item-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.menu-badge {
+  font-size: 24px;
+  color: #4f46e5;
+  font-weight: 600;
+  background-color: #eef2ff;
+  padding: 4px 14px;
+  border-radius: 12px;
+}
+
+.menu-arrow {
+  font-size: 32px;
+  color: #cbd5e1;
+  line-height: 1;
+}
+
+.app-info-card {
+  background-color: #ffffff;
+  border-radius: 24px;
+  padding: 28px;
+  border: 1px solid #f1f5f9;
+}
+
+.app-info-title {
+  display: block;
+  font-size: 28px;
+  font-weight: 700;
+  color: #334155;
+  margin-bottom: 10px;
+}
+
+.app-info-desc {
+  display: block;
+  font-size: 24px;
+  color: #64748b;
+  line-height: 1.6;
+  margin-bottom: 16px;
+}
+
+.sources-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.source-tag {
+  font-size: 20px;
+  color: #0284c7;
+  background-color: #f0f9ff;
+  border: 1px solid #bae6fd;
+  padding: 4px 12px;
+  border-radius: 10px;
+}
+

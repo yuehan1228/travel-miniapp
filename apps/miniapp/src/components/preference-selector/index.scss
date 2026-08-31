@@ -1,0 +1,35 @@
+.preference-selector {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-top: 12px;
+  margin-bottom: 8px;
+}
+
+.preference-tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px 24px;
+  border-radius: 32px;
+  background-color: #f3f4f6;
+  border: 2px solid transparent;
+  box-sizing: border-box;
+  transition: all 0.2s ease;
+
+  &--selected {
+    background-color: #eef2ff;
+    border-color: #4f46e5;
+
+    .preference-tag__text {
+      color: #4f46e5;
+      font-weight: 600;
+    }
+  }
+
+  &__text {
+    font-size: 26px;
+    color: #4b5563;
+  }
+}
+
