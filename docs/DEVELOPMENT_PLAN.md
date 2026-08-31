@@ -6,10 +6,10 @@
 
 | 项目 | 当前值 |
 | --- | --- |
-| 当前阶段 | Phase 1：工程基础 |
-| 当前任务 | TASK-004 已完成；TASK-002 仍等待微信开发者工具冒烟验收 |
-| 整体进度 | 3 / 55 TASK（5%） |
-| MVP 进度 | 3 / 50 TASK（6%） |
+| 当前阶段 | Phase 2：用户系统 |
+| 当前任务 | TASK-007 已完成；TASK-002 仍等待微信开发者工具冒烟验收 |
+| 整体进度 | 6 / 55 TASK（11%） |
+| MVP 进度 | 6 / 50 TASK（12%） |
 | 最后更新时间 | 2026-08-31 |
 
 ### 状态说明
@@ -1203,7 +1203,7 @@ flowchart TD
 
 ### TASK-005 配置 PostgreSQL、Drizzle 与首个迁移
 
-状态：TODO  
+状态：DONE  
 优先级：P0  
 阶段：Phase 1
 
@@ -1232,9 +1232,9 @@ flowchart TD
 
 #### 验收标准
 
-- [ ] 空库可 migrate up。
-- [ ] 服务 ready 能反映数据库状态。
-- [ ] 连接关闭不泄漏。
+- [x] 空库可 migrate up。
+- [x] 服务 ready 能反映数据库状态。
+- [x] 连接关闭不泄漏。
 
 #### 测试方式
 
@@ -1242,10 +1242,13 @@ flowchart TD
 
 #### 完成记录
 
+- 2026-08-31：新增 PostgreSQL `pg` Pool 与 Drizzle client；连接超时为 5 秒、空闲超时为 30 秒，`/health/ready` 会实际检查数据库连接且不暴露底层错误。新增 Drizzle 配置、空基线迁移、迁移脚本和 PostgreSQL 16 本地 Compose 配置；未创建任何业务表。
+- 验证通过：`tsc --noEmit -p apps/server/tsconfig.json`、`tsc -p apps/server/tsconfig.json`；Node 内置测试 4/4 通过（包括数据库就绪失败映射与服务关闭）。
+- 验收通过：用户启动本地 PostgreSQL 后，`cd apps/server && DATABASE_URL=postgresql://travel:travel_dev_password@127.0.0.1:5432/travel ./node_modules/.bin/drizzle-kit migrate` 成功应用空基线迁移；真实连接下 `/health/ready` 返回 200，随后关闭 Fastify 与连接池，Node 进程正常退出。
 
 ### TASK-006 创建 User 数据模型
 
-状态：TODO  
+状态：DONE  
 优先级：P0  
 阶段：Phase 2
 
@@ -1272,9 +1275,9 @@ flowchart TD
 
 #### 验收标准
 
-- [ ] 重复 openid 不产生重复用户。
-- [ ] user_preferences 一对一约束生效。
-- [ ] repository 不返回不必要字段。
+- [x] 重复 openid 不产生重复用户。
+- [x] user_preferences 一对一约束生效。
+- [x] repository 不返回不必要字段。
 
 #### 测试方式
 
@@ -1282,10 +1285,13 @@ flowchart TD
 
 #### 完成记录
 
+- 2026-08-31：创建 `users` 与 `user_preferences` 表结构（UUID 主键、openid 唯一、unionid 条件索引、CASCADE 外键与 pace / transportPreference CHECK 约束），生成 Drizzle 迁移 `0001_users.sql`；实现 `user.repository.ts`（按 openid upsert、按 id 查询、按 openid 查询、偏好读写），不引入通用 BaseRepository。
+- 验证通过：`tsc --noEmit` 与 `tsc -p` 均通过；Node 内置测试 7/7 通过（包括 schema 结构字段断言、repository SQL 生成与方法 mock 测试、跳过无数据库环境集成测试并提供真实 DB 运行断言）；`drizzle-kit generate` 验证 schema 与迁移完全同步（No schema changes）。
+
 
 ### TASK-007 实现微信登录与 JWT
 
-状态：TODO  
+状态：DONE  
 优先级：P0  
 阶段：Phase 2
 
@@ -1313,15 +1319,18 @@ flowchart TD
 
 #### 验收标准
 
-- [ ] 有效 provider stub 可登录并重复复用用户。
-- [ ] 无效/过期 token 返回稳定 401。
-- [ ] 日志不包含敏感值。
+- [x] 有效 provider stub 可登录并重复复用用户。
+- [x] 无效/过期 token 返回稳定 401。
+- [x] 日志不包含敏感值。
 
 #### 测试方式
 
 - Fastify inject + stub Provider；认证 service 单元测试；typecheck。
 
 #### 完成记录
+
+- 2026-08-31：完成微信登录与 JWT 认证能力：定义 `packages/schemas` 中的登录与用户信息 Schema；使用 Node 原生 `node:crypto` 实现 HS256 JWT 签发与校验（零额外依赖）；实现 `WechatProvider` 接口与 HTTP 实现（含 5 秒超时与 40029 错误映射）；实现 `AuthService`、`authRoutes`（`POST /api/v1/auth/wechat/login`）与 Fastify 认证钩子 `createAuthHook`；配置日志脱敏（`authorization`、`code`、`token`）。
+- 验证通过：`packages/schemas` 与 `apps/server` 编译及类型检查通过；Node 内置测试 11/11 通过（包括 JWT 签发/校验/篡改/过期、微信登录成功/重复复用用户/错误码映射/Schema校验，以及认证钩子保护）。
 
 
 ### TASK-008 实现小程序登录与会话

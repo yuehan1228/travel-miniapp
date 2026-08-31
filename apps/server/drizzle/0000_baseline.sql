@@ -1,0 +1,1 @@
+-- Baseline migration. Business tables are introduced by later TASK migrations.

@@ -45,4 +45,8 @@ test('missing or invalid server configuration fails safely', () => {
     () => loadConfig({ PORT: '3000', HOST: '127.0.0.1' }),
     /Missing required configuration: DATABASE_URL/
   );
+  assert.throws(
+    () => loadConfig({ PORT: '3000', HOST: '127.0.0.1', DATABASE_URL: 'postgresql://localhost' }),
+    /Missing required configuration: JWT_SECRET/
+  );
 });

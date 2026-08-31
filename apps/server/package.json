@@ -13,8 +13,8 @@
   "dependencies": {
     "@travel-miniapp/schemas": "workspace:*",
     "drizzle-orm": "^0.44.7",
-    "fastify": "^5.6.0"
-    ,"pg": "^8.16.3"
+    "fastify": "^5.6.0",
+    "pg": "^8.16.3"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

@@ -2,6 +2,10 @@ export interface ServerConfig {
   host: string;
   port: number;
   databaseUrl: string;
+  jwtSecret: string;
+  jwtExpiresInSeconds: number;
+  wechatAppId?: string;
+  wechatAppSecret?: string;
 }
 
 function required(env: NodeJS.ProcessEnv, name: string): string {
@@ -19,9 +23,18 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     throw new Error('PORT must be an integer between 1 and 65535');
   }
 
+  const jwtExpiresIn = env.JWT_EXPIRES_IN_SECONDS ? Number(env.JWT_EXPIRES_IN_SECONDS) : 7 * 24 * 3600;
+  if (!Number.isInteger(jwtExpiresIn) || jwtExpiresIn < 1) {
+    throw new Error('JWT_EXPIRES_IN_SECONDS must be a positive integer');
+  }
+
   return {
     host: required(env, 'HOST'),
     port,
-    databaseUrl: required(env, 'DATABASE_URL')
+    databaseUrl: required(env, 'DATABASE_URL'),
+    jwtSecret: required(env, 'JWT_SECRET'),
+    jwtExpiresInSeconds: jwtExpiresIn,
+    wechatAppId: env.WECHAT_APP_ID,
+    wechatAppSecret: env.WECHAT_APP_SECRET
   };
 }

@@ -1,2 +1,1 @@
-// Business tables are introduced by their owning TASK migrations.
-export {};
+export * from './schema/users.js';
