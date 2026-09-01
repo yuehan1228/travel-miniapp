@@ -69,6 +69,24 @@ export function buildApp(
 ) {
   const app = Fastify(options);
 
+  app.addContentTypeParser(
+    'application/json',
+    { parseAs: 'string' },
+    (req, body, done) => {
+      if (!body || (typeof body === 'string' && body.trim() === '')) {
+        done(null, undefined);
+        return;
+      }
+      try {
+        const json = JSON.parse(body as string);
+        done(null, json);
+      } catch (err: any) {
+        err.statusCode = 400;
+        done(err, undefined);
+      }
+    }
+  );
+
   const config = dependencies && !('isReady' in dependencies) ? dependencies.config : undefined;
   registerSecurityHooks(app, config);
   registerRateLimitHooks(app, config);

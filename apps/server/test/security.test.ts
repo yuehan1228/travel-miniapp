@@ -8,9 +8,14 @@ import type { WechatProvider } from '../src/providers/wechat/wechat.provider.js'
 function createMockDeps(jwtSecret: string, nodeEnv?: string) {
   const mockDbClient: any = {
     select: () => ({
-      from: () => ({
+      from: (table: any) => ({
         where: () => ({
-          limit: async () => [{ id: 'u-1', openid: 'test_openid' }]
+          limit: async () => {
+            if (table && table.requestedBy !== undefined) {
+              return []; // No existing active generation job
+            }
+            return [{ id: 'trip-1', userId: 'u-sec-1', status: 'draft', destinationName: '成都市' }];
+          }
         })
       })
     }),
@@ -19,9 +24,17 @@ function createMockDeps(jwtSecret: string, nodeEnv?: string) {
         onConflictDoUpdate: () => ({
           returning: async () => [{ id: 'u-1', openid: 'test_openid' }]
         }),
-        returning: async () => [{ id: 'trip-1', destinationName: '成都市' }]
+        returning: async () => [{ id: 'job-1', tripId: 'trip-1', status: 'queued', createdAt: new Date() }]
       })
-    })
+    }),
+    update: () => ({
+      set: () => ({
+        where: () => ({
+          returning: async () => [{ id: 'trip-1', status: 'generating' }]
+        })
+      })
+    }),
+    transaction: async (cb: any) => cb(mockDbClient)
   };
 
   const mockDb: Database = {
@@ -161,5 +174,18 @@ test('Security: handles malformed JSON and unexpected properties gracefully', as
     }
   });
   assert.equal(resUnexpected.statusCode, 400);
+
+  // 3. Empty body with content-type: application/json must be accepted gracefully without 400 crash
+  const resEmptyJsonBody = await app.inject({
+    method: 'POST',
+    url: '/api/v1/trips/trip-1/generate',
+    headers: {
+      authorization: `Bearer ${token}`,
+      'content-type': 'application/json',
+      'content-length': '0'
+    },
+    payload: ''
+  });
+  assert.equal(resEmptyJsonBody.statusCode, 202);
 });
 
