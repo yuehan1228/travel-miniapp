@@ -135,7 +135,7 @@ export class AMapProvider implements MapProvider {
 
   async searchPois(input: PoiSearchInput): Promise<Poi[]> {
     const page = Math.max(1, Math.min(100, input.page ?? 1));
-    const pageSize = Math.max(1, Math.min(50, input.pageSize ?? 20));
+    const pageSize = Math.max(1, Math.min(25, input.pageSize ?? 20));
 
     const url = new URL('/v3/place/text', this.apiHost);
     url.searchParams.set('key', this.config.apiKey);
@@ -143,8 +143,9 @@ export class AMapProvider implements MapProvider {
     url.searchParams.set('offset', String(pageSize));
     url.searchParams.set('extensions', 'all');
 
-    if (input.keyword) {
-      url.searchParams.set('keywords', input.keyword);
+    const trimmedKeyword = input.keyword?.trim();
+    if (trimmedKeyword) {
+      url.searchParams.set('keywords', trimmedKeyword);
     }
 
     if (input.adcode) {
@@ -158,6 +159,10 @@ export class AMapProvider implements MapProvider {
     const types = getAmapTypesForCategory(input.category);
     if (types) {
       url.searchParams.set('types', types);
+    } else if (!trimmedKeyword) {
+      // 高德 /v3/place/text 要求 keywords 和 types 至少提供其一
+      // 若调用方既未指定 keyword 也未指定有效分类，默认注入旅游常用综合分类
+      url.searchParams.set('types', '110000|110100|110200|190000|050000|060000|080000');
     }
 
     const rawData = await this.fetchJson<AMapPlaceResponse>(url.toString());

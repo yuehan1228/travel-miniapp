@@ -1,6 +1,7 @@
 import type {
   Destination,
   Poi,
+  PoiCategory,
   RouteLeg,
   TripPlan,
   WeatherInfo
@@ -161,11 +162,47 @@ export async function runTripGenerationWorkflow(
     await jobRepo.updateProgress(jobId, 'searching_pois', STAGE_PROGRESS_MAP.searching_pois);
   }
 
-  const rawPois = await mapProvider.searchPois({
-    destination: destination.name,
-    adcode: destination.adcode,
-    pageSize: 50
-  });
+  const targetCategories: PoiCategory[] = [
+    'attraction',
+    'museum',
+    'park',
+    'food',
+    'shopping',
+    'entertainment',
+    'landmark'
+  ];
+
+  const searchResults = await Promise.allSettled(
+    targetCategories.map((category) =>
+      mapProvider.searchPois({
+        destination: destination.name,
+        adcode: destination.adcode,
+        category,
+        pageSize: 25
+      })
+    )
+  );
+
+  const rawPoisMap = new Map<string, Poi>();
+  for (const result of searchResults) {
+    if (result.status === 'fulfilled' && Array.isArray(result.value)) {
+      for (const poi of result.value) {
+        if (poi && poi.providerPoiId && !rawPoisMap.has(poi.providerPoiId)) {
+          rawPoisMap.set(poi.providerPoiId, poi);
+        }
+      }
+    }
+  }
+
+  let rawPois = Array.from(rawPoisMap.values());
+  if (rawPois.length === 0) {
+    rawPois = await mapProvider.searchPois({
+      destination: destination.name,
+      adcode: destination.adcode,
+      category: 'attraction',
+      pageSize: 25
+    });
+  }
 
   const filteredPois = filterCandidatePois(rawPois, {
     targetCityAdcode: destination.adcode,

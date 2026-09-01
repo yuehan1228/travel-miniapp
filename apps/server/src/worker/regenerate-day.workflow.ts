@@ -1,6 +1,7 @@
 import {
   TripDaySchema,
   type Poi,
+  type PoiCategory,
   type RegenerateDayResponseData,
   type TripDay,
   type TripItem,
@@ -130,11 +131,38 @@ export async function runRegenerateDayWorkflow(
     baselinePlan.weather?.find((w) => w.date === targetDay.date) ?? null;
 
   // 8. 检索候选 POI，排除其他日已使用的 POI
-  const rawPois = await mapProvider.searchPois({
-    destination: trip.destinationName,
-    adcode: trip.destinationAdcode || '000000',
-    pageSize: 50
-  });
+  const targetCategories: PoiCategory[] = ['attraction', 'museum', 'park', 'food', 'landmark'];
+  const searchResults = await Promise.allSettled(
+    targetCategories.map((category) =>
+      mapProvider.searchPois({
+        destination: trip.destinationName,
+        adcode: trip.destinationAdcode || '000000',
+        category,
+        pageSize: 25
+      })
+    )
+  );
+
+  const rawPoisMap = new Map<string, Poi>();
+  for (const result of searchResults) {
+    if (result.status === 'fulfilled' && Array.isArray(result.value)) {
+      for (const poi of result.value) {
+        if (poi && poi.providerPoiId && !rawPoisMap.has(poi.providerPoiId)) {
+          rawPoisMap.set(poi.providerPoiId, poi);
+        }
+      }
+    }
+  }
+
+  let rawPois = Array.from(rawPoisMap.values());
+  if (rawPois.length === 0) {
+    rawPois = await mapProvider.searchPois({
+      destination: trip.destinationName,
+      adcode: trip.destinationAdcode || '000000',
+      category: 'attraction',
+      pageSize: 25
+    });
+  }
 
   const filteredPois = filterCandidatePois(rawPois, {
     targetCityAdcode: trip.destinationAdcode || '000000',

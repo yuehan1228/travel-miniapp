@@ -228,6 +228,46 @@ test('AMapProvider.searchPois: parses POIs, handles type mapping and does NOT fa
   }
 });
 
+test('AMapProvider.searchPois: guarantees keywords or types is never empty and clamps pageSize <= 25', async () => {
+  let capturedUrl: URL | null = null;
+  const server = http.createServer((req, res) => {
+    capturedUrl = new URL(req.url!, `http://${req.headers.host}`);
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ status: '1', count: '0', info: 'OK', infocode: '10000', pois: [] }));
+  });
+
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const port = (server.address() as any).port;
+  const provider = new AMapProvider({
+    apiKey: 'test_key',
+    apiHost: `http://127.0.0.1:${port}`
+  });
+
+  try {
+    // 1. Neither keyword nor category provided -> MUST inject fallback types and clamp offset to 25
+    await provider.searchPois({ destination: '成都市', adcode: '510100', pageSize: 50 });
+    assert.ok(capturedUrl);
+    const url1 = capturedUrl as URL;
+    assert.equal(url1.searchParams.get('city'), '510100');
+    assert.equal(url1.searchParams.get('offset'), '25', 'Must clamp pageSize > 25 to 25');
+    assert.ok(url1.searchParams.get('types'), 'Must set fallback types when keyword and category are absent');
+    assert.ok(url1.searchParams.get('types')?.includes('110000'));
+
+    // 2. Keyword provided -> MUST set keywords
+    await provider.searchPois({ destination: '成都市', keyword: '大熊猫基地', pageSize: 15 });
+    const url2 = capturedUrl as URL;
+    assert.equal(url2.searchParams.get('keywords'), '大熊猫基地');
+    assert.equal(url2.searchParams.get('offset'), '15');
+
+    // 3. Category provided -> MUST set corresponding types
+    await provider.searchPois({ destination: '成都市', category: 'food', pageSize: 20 });
+    const url3 = capturedUrl as URL;
+    assert.equal(url3.searchParams.get('types'), '050000');
+  } finally {
+    server.close();
+  }
+});
+
 test('AMapProvider.getPoi: fetches details and returns null when not found', async () => {
   const server = http.createServer((req, res) => {
     const url = new URL(req.url!, `http://${req.headers.host}`);

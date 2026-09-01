@@ -33,6 +33,7 @@ import {
 import { findTripVersionByTripIdAndVersion } from './trip-version.repository.js';
 import { mapTripDetail } from './trip-detail.mapper.js';
 import { isFavorite, getUserFavoriteTripIds } from '../favorites/favorite.repository.js';
+import { isRetryableError } from '../../worker/generation-stage.js';
 import { runRegenerateDayWorkflow } from '../../worker/regenerate-day.workflow.js';
 import { runReplaceItemWorkflow } from '../../worker/replace-item.workflow.js';
 import { runAdjustTripWorkflow } from '../../worker/adjust-trip.workflow.js';
@@ -323,14 +324,8 @@ export class TripService {
       throw new AppError('GENERATION_JOB_NOT_FOUND', 404, 'No generation job found for this trip');
     }
 
-    const retryable = job.status === 'failed' && (
-      job.errorCode === 'PROVIDER_ERROR' ||
-      job.errorCode === 'RATE_LIMIT_EXCEEDED' ||
-      job.errorCode === 'TIMEOUT' ||
-      job.errorCode === 'AI_TIMEOUT' ||
-      job.errorCode === 'WORKFLOW_FAILED' ||
-      (job.attempts !== undefined && job.attempts < 2)
-    );
+    const isTransientError = job.errorCode ? isRetryableError({ code: job.errorCode }) : false;
+    const retryable = job.status === 'failed' && isTransientError && (job.attempts ?? 0) < 3;
 
     return {
       jobId: job.id,

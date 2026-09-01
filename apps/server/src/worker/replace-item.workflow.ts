@@ -1,6 +1,7 @@
 import {
   TripItemSchema,
   type Poi,
+  type PoiCategory,
   type ReplaceItemResponseData,
   type RouteLeg,
   type TripDay,
@@ -129,11 +130,42 @@ export async function runReplaceItemWorkflow(
     baselinePlan.weather?.find((w) => w.date === targetDay.date) ?? null;
 
   // 8. 检索候选 POI，并按同类偏好及周边空间距离排序
-  const rawPois = await mapProvider.searchPois({
-    destination: trip.destinationName,
-    adcode: trip.destinationAdcode || '000000',
-    pageSize: 50
-  });
+  const targetCategories: PoiCategory[] =
+    itemToReplace.type === 'food'
+      ? ['food']
+      : ['attraction', 'museum', 'park', 'landmark', 'entertainment'];
+
+  const searchResults = await Promise.allSettled(
+    targetCategories.map((category) =>
+      mapProvider.searchPois({
+        destination: trip.destinationName,
+        adcode: trip.destinationAdcode || '000000',
+        category,
+        pageSize: 25
+      })
+    )
+  );
+
+  const rawPoisMap = new Map<string, Poi>();
+  for (const result of searchResults) {
+    if (result.status === 'fulfilled' && Array.isArray(result.value)) {
+      for (const poi of result.value) {
+        if (poi && poi.providerPoiId && !rawPoisMap.has(poi.providerPoiId)) {
+          rawPoisMap.set(poi.providerPoiId, poi);
+        }
+      }
+    }
+  }
+
+  let rawPois = Array.from(rawPoisMap.values());
+  if (rawPois.length === 0) {
+    rawPois = await mapProvider.searchPois({
+      destination: trip.destinationName,
+      adcode: trip.destinationAdcode || '000000',
+      category: itemToReplace.type === 'food' ? 'food' : 'attraction',
+      pageSize: 25
+    });
+  }
 
   const filteredPois = filterCandidatePois(rawPois, {
     targetCityAdcode: trip.destinationAdcode || '000000',

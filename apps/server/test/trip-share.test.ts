@@ -164,3 +164,76 @@ test('Trip Share API: full lifecycle with creation, permissions, visitor access 
   });
   assert.equal(resRevokedAccess.statusCode, 403);
 });
+
+test('TripService.getGenerationStatus: correctly calculates retryable flag based on error classification', async () => {
+  const mockDb: any = { db: {} };
+  const service = new TripService(mockDb);
+  const tripId = 'trip-retry-test-1';
+  const userId = 'user-owner-123';
+
+  // Mock finding trip
+  (service as any).db = {
+    select: () => ({
+      from: () => ({
+        where: () => ({
+          limit: async () => [{ id: tripId, userId }]
+        })
+      })
+    })
+  };
+
+  // Case 1: VALIDATION_ERROR -> retryable must be FALSE
+  const mockJobRepo1: any = {
+    getLatestJobByTripId: async () => ({
+      id: 'job-1',
+      tripId,
+      status: 'failed',
+      stage: 'failed',
+      progress: 50,
+      attempts: 1,
+      errorCode: 'VALIDATION_ERROR',
+      errorMessage: 'AMap invalid parameters',
+      createdAt: new Date(),
+      updatedAt: new Date()
+    })
+  };
+  const status1 = await service.getGenerationStatus(userId, tripId, mockJobRepo1);
+  assert.equal(status1.retryable, false, 'VALIDATION_ERROR must not be retryable');
+
+  // Case 2: PROVIDER_ERROR -> retryable must be TRUE
+  const mockJobRepo2: any = {
+    getLatestJobByTripId: async () => ({
+      id: 'job-2',
+      tripId,
+      status: 'failed',
+      stage: 'failed',
+      progress: 50,
+      attempts: 1,
+      errorCode: 'PROVIDER_ERROR',
+      errorMessage: 'AMap service unavailable',
+      createdAt: new Date(),
+      updatedAt: new Date()
+    })
+  };
+  const status2 = await service.getGenerationStatus(userId, tripId, mockJobRepo2);
+  assert.equal(status2.retryable, true, 'PROVIDER_ERROR must be retryable');
+
+  // Case 3: Succeeded status -> retryable must be FALSE
+  const mockJobRepo3: any = {
+    getLatestJobByTripId: async () => ({
+      id: 'job-3',
+      tripId,
+      status: 'succeeded',
+      stage: 'succeeded',
+      progress: 100,
+      attempts: 1,
+      errorCode: null,
+      errorMessage: null,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    })
+  };
+  const status3 = await service.getGenerationStatus(userId, tripId, mockJobRepo3);
+  assert.equal(status3.retryable, false, 'succeeded status must not be retryable');
+});
+
