@@ -7,7 +7,12 @@ test('health endpoints return the response envelope', async (t) => {
   const app = buildApp({}, { isReady: async () => undefined });
   t.after(() => app.close());
 
-  for (const path of ['/health/live', '/health/ready']) {
+  for (const path of [
+    '/health/live',
+    '/health/ready',
+    '/api/v1/health/live',
+    '/api/v1/health/ready'
+  ]) {
     const response = await app.inject({ method: 'GET', url: path });
     assert.equal(response.statusCode, 200);
     assert.equal(response.json().data.status, 'ok');

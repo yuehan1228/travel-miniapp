@@ -37,6 +37,23 @@ import {
   MobilityPreferenceSchema,
   ParsedConstraintsSchema
 } from './ai-constraint.js';
+import {
+  SetFavoriteInputSchema,
+  SetFavoriteResponseDataSchema
+} from './favorite.js';
+import {
+  AdjustTripInputSchema,
+  AdjustTripResponseDataSchema,
+  ListTripsQuerySchema,
+  RefreshWeatherInputSchema,
+  RefreshWeatherResponseDataSchema,
+  RegenerateDayInputSchema,
+  RegenerateDayResponseDataSchema,
+  ReplaceItemInputSchema,
+  ReplaceItemResponseDataSchema,
+  TripDetailSchema,
+  TripSummarySchema
+} from './trip.js';
 
 
 test('shared schemas reject invalid enums and extra properties', () => {
@@ -493,5 +510,43 @@ test('ParsedConstraintsSchema: validates constraint enums, arrays, times and rej
   assert.equal(Value.Check(ParsedConstraintsSchema, { ...validConstraints, extraProp: 'bad' }), false);
   assert.equal(Value.Check(ParsedConstraintsSchema, { ...validConstraints, dailyStartTime: '9:30' }), false, 'Rejects unpadded time');
   assert.equal(Value.Check(ParsedConstraintsSchema, { ...validConstraints, mobility: 'extreme_sport' }), false);
+});
+
+test('Favorite schemas: validate SetFavoriteInput, SetFavoriteResponseData and ListTripsQuery favorite filter', () => {
+  assert.equal(Value.Check(SetFavoriteInputSchema, { favorite: true }), true);
+  assert.equal(Value.Check(SetFavoriteInputSchema, { favorite: false }), true);
+  assert.equal(Value.Check(SetFavoriteInputSchema, { favorite: 'yes' }), false);
+  assert.equal(Value.Check(SetFavoriteInputSchema, { favorite: true, extra: 1 }), false);
+
+  assert.equal(Value.Check(SetFavoriteResponseDataSchema, { favorite: true }), true);
+  assert.equal(Value.Check(SetFavoriteResponseDataSchema, { favorite: false }), true);
+  assert.equal(Value.Check(SetFavoriteResponseDataSchema, {}), false);
+
+  assert.equal(Value.Check(ListTripsQuerySchema, { favorite: true }), true);
+  assert.equal(Value.Check(ListTripsQuerySchema, { favorite: 'true' }), true);
+  assert.equal(Value.Check(ListTripsQuerySchema, { favorite: 'false' }), true);
+});
+
+test('Trip version & modification schemas: validate RegenerateDay, ReplaceItem and AdjustTrip inputs and responses', () => {
+  assert.equal(Value.Check(RegenerateDayInputSchema, { dayIndex: 1 }), true);
+  assert.equal(Value.Check(RegenerateDayInputSchema, { dayIndex: 1, expectedCurrentVersion: 2 }), true);
+  assert.equal(Value.Check(RegenerateDayInputSchema, { dayIndex: 0 }), false, 'dayIndex must be >= 1');
+  assert.equal(Value.Check(RegenerateDayInputSchema, { dayIndex: 1, extra: 'bad' }), false);
+
+  assert.equal(Value.Check(ReplaceItemInputSchema, { dayIndex: 2, itemClientId: 'item-101' }), true);
+  assert.equal(Value.Check(ReplaceItemInputSchema, { dayIndex: 2, itemClientId: 'item-101', preferenceOrRequirement: '想去博物馆' }), true);
+  assert.equal(Value.Check(ReplaceItemInputSchema, { dayIndex: 0, itemClientId: 'item-101' }), false, 'dayIndex must be >= 1');
+  assert.equal(Value.Check(ReplaceItemInputSchema, { dayIndex: 1, itemClientId: '' }), false, 'itemClientId cannot be empty');
+  assert.equal(Value.Check(ReplaceItemInputSchema, { dayIndex: 1, itemClientId: 'item-1', extra: 1 }), false);
+
+  assert.equal(Value.Check(AdjustTripInputSchema, { instruction: '第二天太累了，想轻松一点' }), true);
+  assert.equal(Value.Check(AdjustTripInputSchema, { instruction: '减少步行', expectedCurrentVersion: 2, targetDayIndex: 2 }), true);
+  assert.equal(Value.Check(AdjustTripInputSchema, { instruction: '' }), false, 'instruction must not be empty');
+  assert.equal(Value.Check(AdjustTripInputSchema, { instruction: 'test', targetDayIndex: 0 }), false, 'targetDayIndex must be >= 1');
+
+  assert.equal(Value.Check(RefreshWeatherInputSchema, {}), true);
+  assert.equal(Value.Check(RefreshWeatherInputSchema, { expectedCurrentVersion: 2 }), true);
+  assert.equal(Value.Check(RefreshWeatherInputSchema, { expectedCurrentVersion: 0 }), false, 'expectedCurrentVersion must be >= 1');
+  assert.equal(Value.Check(RefreshWeatherInputSchema, { extra: 'forbidden' }), false);
 });
 

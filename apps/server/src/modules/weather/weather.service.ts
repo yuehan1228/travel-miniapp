@@ -165,7 +165,7 @@ export class WeatherService {
     const resultMap = new Map<string, WeatherInfo>();
     const missingDates: string[] = [];
 
-    // 1. 检查缓存
+    // 1. 检查有效缓存 (Cache-Aside)
     if (!forceRefresh) {
       const cachedRecords = await this.weatherRepo.findFreshCache(
         this.providerName,
@@ -215,14 +215,28 @@ export class WeatherService {
       if (err instanceof AppError && err.statusCode < 500 && err.code !== 'PROVIDER_QUOTA_EXCEEDED') {
         throw err;
       }
-      // 其他上游异常（超时、503、配额超限）允许进入气候/不可用降级流程
+      // 其他上游异常（超时、503、配额超限）允许进入 stale 缓存 / 气候 / 不可用降级流程
     }
 
-    // 4. 针对缺失的每一天，判断是使用 forecast、climate_reference 还是 unavailable
+    // 若 provider 未能获取到数据，尝试寻找已过期的 stale 缓存作为降级
+    const staleCacheMap = new Map<string, WeatherInfo>();
+    const unfulfilledDates = missingDates.filter((d) => !providerDailyMap.has(d));
+    if (unfulfilledDates.length > 0) {
+      const staleRecords = await this.weatherRepo.findStaleCache(this.providerName, locationKey, unfulfilledDates);
+      for (const r of staleRecords) {
+        staleCacheMap.set(r.weatherDate, {
+          ...r.payload,
+          confidenceNote: (r.payload.confidenceNote || '') + ' (历史缓存，可能已过期)'
+        });
+      }
+    }
+
+    // 4. 针对缺失的每一天，判断是使用 forecast、stale 缓存、climate_reference 还是 unavailable
     const newCacheRecords: NewWeatherCacheRecord[] = [];
 
     for (const date of missingDates) {
       const forecastItem = providerDailyMap.get(date);
+      const staleItem = staleCacheMap.get(date);
 
       if (forecastItem) {
         // 在预报覆盖范围内
@@ -237,8 +251,11 @@ export class WeatherService {
           fetchedAt: now,
           expiresAt: new Date(now.getTime() + this.forecastTtlMinutes * 60 * 1000)
         });
+      } else if (staleItem) {
+        // 降级使用过期缓存
+        resultMap.set(date, staleItem);
       } else {
-        // 超出预报范围（远期），查询气候常年值
+        // 超出预报范围（远期）或无历史缓存，查询气候常年值
         const month = new Date(`${date}T00:00:00Z`).getUTCMonth() + 1;
         const climateNormal = await this.weatherRepo.findClimateNormal(locationKey, month);
 

@@ -110,15 +110,32 @@ export class PoiService {
       }
     }
 
-    // 3. 缓存未命中或强制刷新：调用 Provider 获取
-    const freshPois = await this.mapProvider.searchPois({
-      destination: cityName,
-      adcode,
-      keyword: input.keyword,
-      category: input.category,
-      page: input.page ?? 1,
-      pageSize
-    });
+    // 3. 缓存未命中或强制刷新：调用 Provider 获取（异常时自动降级到历史 stale 缓存）
+    let freshPois: Poi[] = [];
+    try {
+      freshPois = await this.mapProvider.searchPois({
+        destination: cityName,
+        adcode,
+        keyword: input.keyword,
+        category: input.category,
+        page: input.page ?? 1,
+        pageSize
+      });
+    } catch (err: unknown) {
+      // 若 Provider 失败，尝试降级读取允许 stale 的历史 POI 缓存
+      const staleRecords = input.keyword
+        ? await this.poiRepo.findPoisAllowStaleByKeyword(adcode, input.keyword, input.category, pageSize)
+        : await this.poiRepo.findPoisAllowStale(adcode, input.category, pageSize);
+
+      if (staleRecords.length > 0) {
+        return staleRecords.map((r) => {
+          const summary = poiToSummary(r);
+          (summary as any).isStale = true;
+          return summary;
+        });
+      }
+      throw err;
+    }
 
     if (freshPois.length === 0) {
       return [];
@@ -162,8 +179,20 @@ export class PoiService {
       return recordToPoi(cached);
     }
 
-    // 2. 查 Provider
-    const freshPoi = await this.mapProvider.getPoi(providerPoiId);
+    // 2. 查 Provider（失败时降级到 stale 缓存）
+    let freshPoi: Poi | null = null;
+    try {
+      freshPoi = await this.mapProvider.getPoi(providerPoiId);
+    } catch (err: unknown) {
+      const stale = await this.poiRepo.findPoiByIdAllowStale(this.providerName, providerPoiId);
+      if (stale) {
+        const p = recordToPoi(stale);
+        (p as any).isStale = true;
+        return p;
+      }
+      throw err;
+    }
+
     if (!freshPoi) {
       return null;
     }
@@ -197,4 +226,3 @@ export class PoiService {
     return freshPoi;
   }
 }
-

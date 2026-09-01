@@ -34,10 +34,10 @@ export async function request<T>(options: RequestOptions): Promise<T> {
     ? options.url
     : `${baseUrl.replace(/\/$/, '')}/${options.url.replace(/^\//, '')}`;
 
-  const headers: Record<string, string> = {
-    'content-type': 'application/json',
-    ...options.header
-  };
+  const headers: Record<string, string> = { ...options.header };
+  if (options.data !== undefined && headers['content-type'] === undefined) {
+    headers['content-type'] = 'application/json';
+  }
 
   if (!options.skipAuth) {
     let token = getValidToken();
@@ -79,4 +79,3 @@ export async function request<T>(options: RequestOptions): Promise<T> {
 
   throw new ApiError(code, statusCode, message, requestId);
 }
-

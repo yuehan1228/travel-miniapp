@@ -38,6 +38,26 @@ class MockWeatherRepository extends WeatherRepository {
     return results;
   }
 
+  override async findStaleCache(
+    provider: string,
+    locationKey: string,
+    dates: string[]
+  ): Promise<WeatherCacheRecord[]> {
+    const results: WeatherCacheRecord[] = [];
+    for (const date of dates) {
+      for (const [key, record] of this.cacheStore.entries()) {
+        if (
+          record.provider === provider &&
+          record.locationKey === locationKey &&
+          record.weatherDate === date
+        ) {
+          results.push(record);
+        }
+      }
+    }
+    return results;
+  }
+
   override async upsertWeatherCache(records: NewWeatherCacheRecord[]): Promise<void> {
     for (const r of records) {
       const key = `${r.provider}:${r.locationKey}:${r.weatherDate}:${r.weatherType}`;

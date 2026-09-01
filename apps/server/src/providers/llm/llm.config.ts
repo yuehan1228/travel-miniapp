@@ -1,3 +1,5 @@
+import type { RetryOptions } from '../retry.js';
+
 export interface LLMProviderConfig {
   apiKey: string;
   baseUrl?: string;
@@ -5,5 +7,5 @@ export interface LLMProviderConfig {
   timeoutMs?: number;
   operationModels?: Record<string, string>;
   enableJsonSchema?: boolean;
+  retryOptions?: RetryOptions;
 }
-

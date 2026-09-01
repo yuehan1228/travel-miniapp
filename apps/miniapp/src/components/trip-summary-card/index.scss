@@ -44,7 +44,7 @@
 
 .card-dest-box {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
 }
 
@@ -54,9 +54,53 @@
   color: #0f172a;
 }
 
+.card-favorite-star {
+  font-size: 26px;
+}
+
 .card-dept-name {
   font-size: 22px;
   color: #94a3b8;
+}
+
+.card-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.card-action-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background-color: #f1f5f9;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  .card-action-icon {
+    font-size: 24px;
+    color: #94a3b8;
+    line-height: 1;
+  }
+
+  &--fav-active {
+    background-color: #fef3c7;
+    .card-action-icon {
+      color: #f59e0b;
+    }
+  }
+
+  &--delete {
+    &:active {
+      background-color: #fee2e2;
+    }
+  }
+
+  &:active {
+    opacity: 0.7;
+    transform: scale(0.9);
+  }
 }
 
 .status-tag {

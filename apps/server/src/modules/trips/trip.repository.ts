@@ -35,6 +35,7 @@ export interface ListTripsOptions {
   limit?: number;
   cursorUpdatedAt?: Date;
   cursorId?: string;
+  favorite?: boolean;
 }
 
 export interface SaveTripItemInput {
@@ -144,6 +145,13 @@ export async function listTripsByUserId(
   const limit = Math.min(Math.max(options.limit ?? 20, 1), 50);
 
   let whereClause = and(eq(trips.userId, userId), isNull(trips.deletedAt));
+
+  if (options.favorite) {
+    whereClause = and(
+      whereClause,
+      sql`EXISTS (SELECT 1 FROM favorites WHERE favorites.trip_id = ${trips.id} AND favorites.user_id = ${userId})`
+    );
+  }
 
   if (options.cursorUpdatedAt && options.cursorId) {
     const cursorCondition = or(

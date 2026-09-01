@@ -1,5 +1,14 @@
 import type {
+  AdjustTripInput,
+  AdjustTripResponseData,
   CreateTripInput,
+  RefreshWeatherInput,
+  RefreshWeatherResponseData,
+  RegenerateDayInput,
+  RegenerateDayResponseData,
+  ReplaceItemInput,
+  ReplaceItemResponseData,
+  ShareTripResponseData,
   TripDetail,
   TripListResponseData,
   TripSummary
@@ -19,9 +28,10 @@ export async function createTripDraft(input: CreateTripInput): Promise<TripSumma
   });
 }
 
-export async function getTripDetail(tripId: string): Promise<TripDetail> {
+export async function getTripDetail(tripId: string, shareToken?: string): Promise<TripDetail> {
+  const qs = shareToken ? `?shareToken=${encodeURIComponent(shareToken)}` : '';
   return request<TripDetail>({
-    url: `/trips/${encodeURIComponent(tripId)}`,
+    url: `/trips/${encodeURIComponent(tripId)}${qs}`,
     method: 'GET'
   });
 }
@@ -29,12 +39,14 @@ export async function getTripDetail(tripId: string): Promise<TripDetail> {
 export interface ListTripsParams {
   cursor?: string;
   limit?: number;
+  favorite?: boolean;
 }
 
 export async function listUserTrips(params?: ListTripsParams): Promise<TripListResponseData> {
   const queryParams: Record<string, string> = {};
   if (params?.cursor) queryParams.cursor = params.cursor;
   if (params?.limit) queryParams.limit = String(params.limit);
+  if (params?.favorite !== undefined) queryParams.favorite = String(params.favorite);
 
   const qs = new URLSearchParams(queryParams).toString();
   const url = qs ? `/trips?${qs}` : '/trips';
@@ -42,6 +54,79 @@ export async function listUserTrips(params?: ListTripsParams): Promise<TripListR
   return request<TripListResponseData>({
     url,
     method: 'GET'
+  });
+}
+
+export async function toggleFavorite(tripId: string, favorite: boolean): Promise<{ favorite: boolean }> {
+  return request<{ favorite: boolean }>({
+    url: `/trips/${encodeURIComponent(tripId)}/favorite`,
+    method: 'POST',
+    data: { favorite }
+  });
+}
+
+export async function deleteTrip(tripId: string): Promise<void> {
+  return request<void>({
+    url: `/trips/${encodeURIComponent(tripId)}`,
+    method: 'DELETE'
+  });
+}
+
+export async function createShareToken(tripId: string): Promise<ShareTripResponseData> {
+  return request<ShareTripResponseData>({
+    url: `/trips/${encodeURIComponent(tripId)}/share`,
+    method: 'POST'
+  });
+}
+
+export async function revokeShareToken(tripId: string): Promise<void> {
+  return request<void>({
+    url: `/trips/${encodeURIComponent(tripId)}/share`,
+    method: 'DELETE'
+  });
+}
+
+export async function regenerateDay(
+  tripId: string,
+  input: RegenerateDayInput
+): Promise<RegenerateDayResponseData> {
+  return request<RegenerateDayResponseData>({
+    url: `/trips/${encodeURIComponent(tripId)}/regenerate-day`,
+    method: 'POST',
+    data: input
+  });
+}
+
+export async function replaceTripItem(
+  tripId: string,
+  input: ReplaceItemInput
+): Promise<ReplaceItemResponseData> {
+  return request<ReplaceItemResponseData>({
+    url: `/trips/${encodeURIComponent(tripId)}/replace-item`,
+    method: 'POST',
+    data: input
+  });
+}
+
+export async function adjustTrip(
+  tripId: string,
+  input: AdjustTripInput
+): Promise<AdjustTripResponseData> {
+  return request<AdjustTripResponseData>({
+    url: `/trips/${encodeURIComponent(tripId)}/adjust`,
+    method: 'POST',
+    data: input
+  });
+}
+
+export async function refreshTripWeather(
+  tripId: string,
+  input?: RefreshWeatherInput
+): Promise<RefreshWeatherResponseData> {
+  return request<RefreshWeatherResponseData>({
+    url: `/trips/${encodeURIComponent(tripId)}/refresh-weather`,
+    method: 'POST',
+    data: input ?? {}
   });
 }
 

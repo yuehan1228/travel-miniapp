@@ -8,9 +8,10 @@ export interface DayTimelineProps {
   day: TripDay;
   weather?: WeatherInfo;
   onItemClick?: (item: TripItem) => void;
+  onReplaceItem?: (item: TripItem) => void;
 }
 
-export function DayTimeline({ day, weather, onItemClick }: DayTimelineProps) {
+export function DayTimeline({ day, weather, onItemClick, onReplaceItem }: DayTimelineProps) {
   const items = day.items || [];
 
   return (
@@ -45,6 +46,7 @@ export function DayTimeline({ day, weather, onItemClick }: DayTimelineProps) {
               item={item}
               isLast={idx === items.length - 1}
               onItemClick={onItemClick}
+              onReplaceClick={onReplaceItem}
             />
           ))
         )}

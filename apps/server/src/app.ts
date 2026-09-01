@@ -1,4 +1,8 @@
-import Fastify, { type FastifyError, type FastifyServerOptions } from 'fastify';
+import Fastify, {
+  type FastifyError,
+  type FastifyRequest,
+  type FastifyServerOptions
+} from 'fastify';
 import type { ServerConfig } from './config.js';
 import type { Database } from './db/client.js';
 import { AppError } from './errors.js';
@@ -8,15 +12,20 @@ import { AuthService } from './modules/auth/auth.service.js';
 import { tripRoutes } from './modules/trips/trip.routes.js';
 import { generationRoutes } from './modules/trips/generation.routes.js';
 import { TripService } from './modules/trips/trip.service.js';
+import { TripVersionService } from './modules/trips/trip-version.service.js';
 import { weatherRoutes } from './modules/weather/weather.routes.js';
 import { WeatherService } from './modules/weather/weather.service.js';
 import { WeatherRepository } from './modules/weather/weather.repository.js';
 import { poiRoutes } from './modules/pois/poi.routes.js';
 import { PoiService } from './modules/pois/poi.service.js';
 import { PoiRepository } from './modules/pois/poi.repository.js';
+import { favoriteRoutes } from './modules/favorites/favorite.routes.js';
+import { FavoriteService } from './modules/favorites/favorite.service.js';
 import type { WechatProvider } from './providers/wechat/wechat.provider.js';
 import { StubWeatherProvider, type WeatherProvider } from './providers/weather/weather-provider.js';
 import { StubMapProvider, type MapProvider } from './providers/map/map-provider.js';
+import type { LLMProvider } from './providers/llm/index.js';
+import type { RouteProvider } from './providers/route/route-provider.js';
 
 const healthResponseSchema = {
   type: 'object',
@@ -43,7 +52,11 @@ export type AppDependencies =
       weatherProvider?: WeatherProvider;
       weatherService?: WeatherService;
       mapProvider?: MapProvider;
+      llmProvider?: LLMProvider;
+      routeProvider?: RouteProvider;
       poiService?: PoiService;
+      favoriteService?: FavoriteService;
+      tripVersionService?: TripVersionService;
       config?: Partial<ServerConfig>;
     };
 
@@ -98,12 +111,12 @@ export function buildApp(
       : dependencies.database
     : undefined;
 
-  app.get('/health/live', { schema: { response: { 200: healthResponseSchema } } }, async (request) => ({
+  const liveHealthHandler = async (request: FastifyRequest) => ({
     data: { status: 'ok' },
     requestId: request.id
-  }));
+  });
 
-  app.get('/health/ready', { schema: { response: { 200: healthResponseSchema } } }, async (request) => {
+  const readyHealthHandler = async (request: FastifyRequest) => {
     if (!dbDependency) {
       throw new AppError('DATABASE_UNAVAILABLE', 503, 'Database unavailable');
     }
@@ -118,7 +131,15 @@ export function buildApp(
       data: { status: 'ok' },
       requestId: request.id
     };
-  });
+  };
+
+  for (const path of ['/health/live', '/api/v1/health/live']) {
+    app.get(path, { schema: { response: { 200: healthResponseSchema } } }, liveHealthHandler);
+  }
+
+  for (const path of ['/health/ready', '/api/v1/health/ready']) {
+    app.get(path, { schema: { response: { 200: healthResponseSchema } } }, readyHealthHandler);
+  }
 
   if (dependencies && !('isReady' in dependencies)) {
     const {
@@ -127,7 +148,11 @@ export function buildApp(
       weatherProvider,
       weatherService,
       mapProvider,
+      llmProvider,
+      routeProvider,
       poiService,
+      favoriteService,
+      tripVersionService,
       config
     } = dependencies;
 
@@ -144,14 +169,27 @@ export function buildApp(
       }
 
       const tripService = new TripService(database.db);
-      app.register(tripRoutes, { prefix: '/api/v1', tripService, authHook });
-      app.register(generationRoutes, { prefix: '/api/v1', tripService, authHook });
+      const finalTripVersionService = tripVersionService ?? new TripVersionService(database.db);
+      app.register(tripRoutes, { prefix: '/api/v1', tripService, tripVersionService: finalTripVersionService, authHook });
 
       const finalWeatherService = weatherService ?? (() => {
         const weatherProviderInstance = weatherProvider ?? new StubWeatherProvider();
         const weatherRepo = new WeatherRepository(database.db);
         return new WeatherService(weatherProviderInstance, weatherRepo);
       })();
+
+      app.register(generationRoutes, {
+        prefix: '/api/v1',
+        tripService,
+        authHook,
+        llmProvider,
+        mapProvider,
+        weatherService: finalWeatherService,
+        routeProvider
+      });
+
+      const finalFavoriteService = favoriteService ?? new FavoriteService(database.db);
+      app.register(favoriteRoutes, { prefix: '/api/v1', favoriteService: finalFavoriteService, authHook });
       app.register(weatherRoutes, { prefix: '/api/v1', weatherService: finalWeatherService, authHook });
 
       const finalPoiService = poiService ?? (() => {

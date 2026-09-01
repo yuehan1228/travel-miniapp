@@ -9,6 +9,7 @@ export interface TripItemCardProps {
   item: TripItem;
   isLast?: boolean;
   onItemClick?: (item: TripItem) => void;
+  onReplaceClick?: (item: TripItem) => void;
 }
 
 const ITEM_TYPE_CONFIG: Record<TripItemType, { label: string; cls: string }> = {
@@ -26,12 +27,19 @@ const TRANSPORT_MODE_LABELS: Record<TransportMode, string> = {
   walk_transit: '步行+公交'
 };
 
-export function TripItemCard({ item, isLast = false, onItemClick }: TripItemCardProps) {
+export function TripItemCard({ item, isLast = false, onItemClick, onReplaceClick }: TripItemCardProps) {
   const typeConfig = ITEM_TYPE_CONFIG[item.type] || { label: item.type, cls: '' };
 
   const handleCardClick = () => {
     if (onItemClick) {
       onItemClick(item);
+    }
+  };
+
+  const handleReplaceClick = (e: any) => {
+    e.stopPropagation?.();
+    if (onReplaceClick) {
+      onReplaceClick(item);
     }
   };
 
@@ -52,6 +60,12 @@ export function TripItemCard({ item, isLast = false, onItemClick }: TripItemCard
             <View className={`item-badge ${typeConfig.cls}`}>
               <Text className="item-badge__text">{typeConfig.label}</Text>
             </View>
+
+            {onReplaceClick && (
+              <View className="item-replace-btn" onClick={handleReplaceClick}>
+                <Text className="item-replace-btn__text">🔄 替换</Text>
+              </View>
+            )}
 
             {item.estimatedCostCny !== undefined && item.estimatedCostCny > 0 && (
               <View className="cost-tag">

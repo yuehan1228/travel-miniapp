@@ -39,6 +39,30 @@ export class WeatherRepository {
   }
 
   /**
+   * 查询指定 provider、locationKey、且在 dates 范围内的天气缓存（包含已过期记录）
+   */
+  async findStaleCache(
+    provider: string,
+    locationKey: string,
+    dates: string[]
+  ): Promise<WeatherCacheRecord[]> {
+    if (dates.length === 0) {
+      return [];
+    }
+
+    return this.db
+      .select()
+      .from(weatherCache)
+      .where(
+        and(
+          eq(weatherCache.provider, provider),
+          eq(weatherCache.locationKey, locationKey),
+          inArray(weatherCache.weatherDate, dates)
+        )
+      );
+  }
+
+  /**
    * 批量保存/刷新天气缓存（使用 PostgreSQL upsert）
    */
   async upsertWeatherCache(records: NewWeatherCacheRecord[]): Promise<void> {
@@ -119,4 +143,3 @@ export class WeatherRepository {
       });
   }
 }
-

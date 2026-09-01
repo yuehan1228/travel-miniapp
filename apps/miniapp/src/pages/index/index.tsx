@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import Taro from '@tarojs/taro';
+import Taro, { useShareAppMessage } from '@tarojs/taro';
 import { Button, Input, Picker, Text, Textarea, View } from '@tarojs/components';
 import type { TravelPace, TransportPreference, UserPreference } from '@travel-miniapp/schemas';
 import { PreferenceSelector } from '../../components/preference-selector/index.tsx';
@@ -44,6 +44,13 @@ export default function IndexPage() {
 
   const todayStr = getTodayDateString();
   const totalDays = calculateDays(form.startDate, form.endDate);
+
+  useShareAppMessage(() => {
+    return {
+      title: 'AI 旅游攻略 - 一键生成可执行定制行程',
+      path: '/pages/index/index'
+    };
+  });
 
   const updateField = (key: string, value: any) => {
     createdTripRef.current = null;

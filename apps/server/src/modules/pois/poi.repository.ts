@@ -27,6 +27,24 @@ export class PoiRepository {
       .limit(limit);
   }
 
+  async findPoisAllowStale(
+    cityAdcode: string,
+    category?: string,
+    limit = 50
+  ): Promise<PoiRecord[]> {
+    const conditions = [eq(pois.cityAdcode, cityAdcode)];
+
+    if (category) {
+      conditions.push(eq(pois.category, category));
+    }
+
+    return this.db
+      .select()
+      .from(pois)
+      .where(and(...conditions))
+      .limit(limit);
+  }
+
   async findFreshPoisByKeyword(
     cityAdcode: string,
     keyword: string,
@@ -54,6 +72,31 @@ export class PoiRepository {
       .limit(limit);
   }
 
+  async findPoisAllowStaleByKeyword(
+    cityAdcode: string,
+    keyword: string,
+    category?: string,
+    limit = 50
+  ): Promise<PoiRecord[]> {
+    const trimmedKeyword = keyword.trim();
+    const searchPattern = `%${trimmedKeyword}%`;
+
+    const conditions = [
+      eq(pois.cityAdcode, cityAdcode),
+      or(ilike(pois.name, searchPattern), ilike(pois.address, searchPattern))
+    ];
+
+    if (category) {
+      conditions.push(eq(pois.category, category));
+    }
+
+    return this.db
+      .select()
+      .from(pois)
+      .where(and(...conditions))
+      .limit(limit);
+  }
+
   async findFreshPoiById(
     provider: string,
     providerPoiId: string,
@@ -67,6 +110,24 @@ export class PoiRepository {
           eq(pois.provider, provider),
           eq(pois.providerPoiId, providerPoiId),
           gte(pois.expiresAt, now)
+        )
+      )
+      .limit(1);
+
+    return result[0] ?? null;
+  }
+
+  async findPoiByIdAllowStale(
+    provider: string,
+    providerPoiId: string
+  ): Promise<PoiRecord | null> {
+    const result = await this.db
+      .select()
+      .from(pois)
+      .where(
+        and(
+          eq(pois.provider, provider),
+          eq(pois.providerPoiId, providerPoiId)
         )
       )
       .limit(1);
@@ -103,4 +164,3 @@ export class PoiRepository {
     }
   }
 }
-

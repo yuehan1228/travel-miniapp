@@ -1,5 +1,7 @@
 import type { GeoPoint, WeatherInfo } from '@travel-miniapp/schemas';
 import { AppError } from '../../errors.js';
+import { ProviderError } from '../provider-error.js';
+import { parseRetryAfterHeader, withRetry, type RetryOptions } from '../retry.js';
 import type {
   WeatherForecastInput,
   WeatherProvider,
@@ -12,6 +14,7 @@ export interface QWeatherProviderConfig {
   apiHost?: string;
   forecastDays?: number;
   timeoutMs?: number;
+  retryOptions?: RetryOptions;
 }
 
 export class QWeatherProvider implements WeatherProvider {
@@ -32,42 +35,86 @@ export class QWeatherProvider implements WeatherProvider {
     url.searchParams.set('location', locationParam);
     url.searchParams.set('key', this.config.apiKey);
 
-    let rawData: QWeatherDailyResponse;
+    const rawData = await withRetry(async () => {
+      let response: Response;
 
-    try {
-      const response = await fetch(url.toString(), {
-        method: 'GET',
-        headers: {
-          'Accept': 'application/json',
-          'X-QW-Api-Key': this.config.apiKey
-        },
-        signal: AbortSignal.timeout(this.config.timeoutMs ?? 5_000)
-      });
+      try {
+        response = await fetch(url.toString(), {
+          method: 'GET',
+          headers: {
+            'Accept': 'application/json',
+            'X-QW-Api-Key': this.config.apiKey
+          },
+          signal: AbortSignal.timeout(this.config.timeoutMs ?? 5_000)
+        });
+      } catch (err: unknown) {
+        if (err instanceof AppError) {
+          throw err;
+        }
+        throw new ProviderError({
+          provider: 'qweather',
+          code: 'WEATHER_UNAVAILABLE',
+          statusCode: 503,
+          message: 'Weather service unavailable',
+          retryable: true,
+          cause: err
+        });
+      }
 
       if (!response.ok) {
+        const retryAfterMs = parseRetryAfterHeader(response.headers?.get('Retry-After'));
         if (response.status === 401 || response.status === 403) {
-          throw new AppError('UNAUTHORIZED', 502, 'Weather provider authentication failed');
+          throw new ProviderError({
+            provider: 'qweather',
+            code: 'UNAUTHORIZED',
+            statusCode: 502,
+            message: 'Weather provider authentication failed',
+            retryable: false
+          });
         }
         if (response.status === 429) {
-          throw new AppError('PROVIDER_QUOTA_EXCEEDED', 429, 'Weather provider rate limit exceeded');
+          throw new ProviderError({
+            provider: 'qweather',
+            code: 'PROVIDER_QUOTA_EXCEEDED',
+            statusCode: 429,
+            message: 'Weather provider rate limit exceeded',
+            retryable: true,
+            retryAfterMs
+          });
         }
-        throw new AppError('WEATHER_UNAVAILABLE', 503, `Weather provider HTTP error: ${response.status}`);
+        if (response.status === 400) {
+          throw new ProviderError({
+            provider: 'qweather',
+            code: 'VALIDATION_ERROR',
+            statusCode: 400,
+            message: 'Invalid request parameters for weather provider',
+            retryable: false
+          });
+        }
+        throw new ProviderError({
+          provider: 'qweather',
+          code: 'WEATHER_UNAVAILABLE',
+          statusCode: 503,
+          message: `Weather provider HTTP error: ${response.status}`,
+          retryable: true
+        });
       }
 
-      rawData = (await response.json()) as QWeatherDailyResponse;
-    } catch (err: unknown) {
-      if (err instanceof AppError) {
-        throw err;
+      const json = (await response.json()) as QWeatherDailyResponse;
+      if (json.code !== '200') {
+        this.handleQWeatherErrorCode(json.code);
       }
-      throw new AppError('WEATHER_UNAVAILABLE', 503, 'Weather service unavailable');
-    }
-
-    if (rawData.code !== '200') {
-      this.handleQWeatherErrorCode(rawData.code);
-    }
+      return json;
+    }, this.config.retryOptions);
 
     if (!rawData.daily || !Array.isArray(rawData.daily) || rawData.daily.length === 0) {
-      throw new AppError('CITY_NOT_FOUND', 404, 'No weather forecast data returned for location');
+      throw new ProviderError({
+        provider: 'qweather',
+        code: 'CITY_NOT_FOUND',
+        statusCode: 404,
+        message: 'No weather forecast data returned for location',
+        retryable: false
+      });
     }
 
     const sourceUpdatedAt = rawData.updateTime
@@ -116,19 +163,48 @@ export class QWeatherProvider implements WeatherProvider {
   private handleQWeatherErrorCode(code: string): never {
     switch (code) {
       case '400':
-        throw new AppError('VALIDATION_ERROR', 400, 'Invalid request parameters for weather provider');
+        throw new ProviderError({
+          provider: 'qweather',
+          code: 'VALIDATION_ERROR',
+          statusCode: 400,
+          message: 'Invalid request parameters for weather provider',
+          retryable: false
+        });
       case '401':
       case '403':
-        throw new AppError('UNAUTHORIZED', 502, 'Weather provider authentication failed');
+        throw new ProviderError({
+          provider: 'qweather',
+          code: 'UNAUTHORIZED',
+          statusCode: 502,
+          message: 'Weather provider authentication failed',
+          retryable: false
+        });
       case '402':
       case '429':
-        throw new AppError('PROVIDER_QUOTA_EXCEEDED', 429, 'Weather provider quota exceeded or rate limited');
+        throw new ProviderError({
+          provider: 'qweather',
+          code: 'PROVIDER_QUOTA_EXCEEDED',
+          statusCode: 429,
+          message: 'Weather provider quota exceeded or rate limited',
+          retryable: true
+        });
       case '204':
       case '404':
-        throw new AppError('CITY_NOT_FOUND', 404, 'Weather data not found for requested location');
+        throw new ProviderError({
+          provider: 'qweather',
+          code: 'CITY_NOT_FOUND',
+          statusCode: 404,
+          message: 'Weather data not found for requested location',
+          retryable: false
+        });
       default:
-        throw new AppError('WEATHER_UNAVAILABLE', 503, `Weather provider error [${code}]`);
+        throw new ProviderError({
+          provider: 'qweather',
+          code: 'WEATHER_UNAVAILABLE',
+          statusCode: 503,
+          message: `Weather provider error [${code}]`,
+          retryable: true
+        });
     }
   }
 }
-

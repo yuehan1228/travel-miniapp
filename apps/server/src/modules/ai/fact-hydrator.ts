@@ -203,14 +203,57 @@ export function hydrateTripPlanFacts(input: FactHydrationInput): FactHydrationRe
     notes: rawPlan.budget?.notes || []
   };
 
-  // 3. 数据提示
+  // 3. 数据提示 (根据第 19 节异常与降级规则生成标准化 DataNotice)
   const dataNotices: DataNotice[] = [...(rawPlan.dataNotices || [])];
+
   const hasClimateReference = weatherList.some((w) => w.weatherType === 'climate_reference');
   if (hasClimateReference && !dataNotices.some((n) => n.type === 'weather_climate_reference')) {
     dataNotices.push({
       type: 'weather_climate_reference',
       title: '常年气候参考提示',
       message: '部分远期日期的天气展示为历史常年气候统计值，非实时天气预报，出发前请再次核对。'
+    });
+  }
+
+  const hasUnavailableWeather = weatherList.some((w) => w.weatherType === 'unavailable');
+  if (hasUnavailableWeather && !dataNotices.some((n) => n.type === 'weather_unavailable')) {
+    dataNotices.push({
+      type: 'weather_unavailable',
+      title: '天气信息缺失提示',
+      message: '部分日期暂无实时天气预报或气候参考数据，建议出行前 3-7 天关注最新天气。'
+    });
+  }
+
+  const hasEstimatedRoute = hydratedDays.some((day) =>
+    day.items.some((item) => item.transportToNext?.source === 'estimated_distance_only')
+  );
+  if (hasEstimatedRoute && !dataNotices.some((n) => n.type === 'route_estimated_distance_only')) {
+    dataNotices.push({
+      type: 'route_estimated_distance_only',
+      title: '路线耗时需确认',
+      message: '部分行程间交通耗时为直线距离估算，建议使用地图导航确认实际用时。'
+    });
+  }
+
+  const hasUnverifiedHours = hydratedDays.some((day) =>
+    day.items.some(
+      (item) => item.businessHoursStatus === 'unknown' && (item.type === 'attraction' || item.type === 'food')
+    )
+  );
+  if (hasUnverifiedHours && !dataNotices.some((n) => n.type === 'business_hours_unverified')) {
+    dataNotices.push({
+      type: 'business_hours_unverified',
+      title: '营业时间待核实',
+      message: '部分景点或场所营业时间未知，出行前请通过官方渠道确认开放时间。'
+    });
+  }
+
+  const hasStalePoi = candidatePois.some((p) => (p as any).isStale);
+  if (hasStalePoi && !dataNotices.some((n) => n.type === 'poi_data_stale')) {
+    dataNotices.push({
+      type: 'poi_data_stale',
+      title: '地点信息缓存提示',
+      message: '部分地点数据来自历史缓存，营业时间或信息可能存在变动，建议出行前核对。'
     });
   }
 
@@ -241,4 +284,3 @@ export function hydrateTripPlanFacts(input: FactHydrationInput): FactHydrationRe
     unknownPoiIds: Array.from(new Set(unknownPoiIds))
   };
 }
-

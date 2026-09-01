@@ -5,7 +5,8 @@ export default defineAppConfig({
     'pages/profile/index',
     'pages/generating/index',
     'pages/trip-detail/index',
-    'pages/place-detail/index'
+    'pages/place-detail/index',
+    'pages/trip-map/index'
   ],
   window: {
     navigationBarTitleText: 'AI 旅游攻略',

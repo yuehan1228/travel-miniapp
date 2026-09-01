@@ -3,7 +3,7 @@ import Taro, { useRouter } from '@tarojs/taro';
 import { Button, Text, View } from '@tarojs/components';
 import type { TripDetail, TripItem, TripItemType } from '@travel-miniapp/schemas';
 import { ApiError } from '../../services/api.ts';
-import { formatApiError, getTripDetail } from '../../services/trip.ts';
+import { formatApiError, getTripDetail, replaceTripItem } from '../../services/trip.ts';
 import { isNetworkError } from '../../services/error-message.ts';
 import { isValidCoordinate, openMapLocation } from '../../services/map.ts';
 import { PageState } from '../../components/page-state/index.tsx';
@@ -33,6 +33,7 @@ export default function PlaceDetailPage() {
   const [dayIndex, setDayIndex] = useState<number>(1);
   const [errorText, setErrorText] = useState('');
   const [navigating, setNavigating] = useState(false);
+  const [replacing, setReplacing] = useState(false);
 
   const fetchPlaceDetail = useCallback(async () => {
     if (!tripId) {
@@ -122,6 +123,43 @@ export default function PlaceDetailPage() {
     } finally {
       setNavigating(false);
     }
+  };
+
+  const handleReplacePlace = () => {
+    if (!item || !tripId || replacing) return;
+
+    Taro.showModal({
+      title: '替换地点',
+      content: `将在周边精选候选地点中替换「${item.name}」，并自动重算前后相邻路线。`,
+      confirmText: '确认替换',
+      cancelText: '取消',
+      success: async (res) => {
+        if (res.confirm) {
+          try {
+            setReplacing(true);
+            Taro.showLoading({ title: 'AI 正在替换...' });
+            const response = await replaceTripItem(tripId, {
+              dayIndex,
+              itemClientId: item.clientId
+            });
+            Taro.hideLoading();
+            Taro.showToast({
+              title: `已替换为「${response.replacedItem.name}」`,
+              icon: 'success'
+            });
+            setItem(response.replacedItem);
+          } catch (err: unknown) {
+            Taro.hideLoading();
+            Taro.showToast({
+              title: formatApiError(err),
+              icon: 'none'
+            });
+          } finally {
+            setReplacing(false);
+          }
+        }
+      }
+    });
   };
 
   const goBack = () => {
@@ -309,6 +347,13 @@ export default function PlaceDetailPage() {
       <View className="bottom-bar">
         <Button className="bottom-btn bottom-btn--secondary" onClick={goBack}>
           返回攻略
+        </Button>
+        <Button
+          className="bottom-btn bottom-btn--replace"
+          onClick={handleReplacePlace}
+          loading={replacing}
+        >
+          🔄 换个地点
         </Button>
         {hasValidCoord && (
           <Button

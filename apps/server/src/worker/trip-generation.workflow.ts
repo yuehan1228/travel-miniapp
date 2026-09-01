@@ -26,15 +26,19 @@ import { filterCandidatePois } from '../modules/pois/candidate-filter.js';
 import { rankAndSelectCandidates } from '../modules/pois/candidate-score.js';
 import { groupPoisByDay } from '../modules/routes/day-grouping.js';
 import { STAGE_PROGRESS_MAP } from './generation-stage.js';
+import { AiLogRepository } from '../logging/ai-log.repository.js';
+import { generateTraceId } from '../logging/logger.js';
 
 export interface TripGenerationWorkflowInput {
   tripId: string;
   jobId?: string;
+  traceId?: string;
 }
 
 export interface TripGenerationWorkflowDependencies {
   db: DatabaseClient;
   jobRepo?: JobRepository;
+  aiLogRepo?: AiLogRepository;
   llmProvider: LLMProvider;
   mapProvider: MapProvider;
   weatherService: WeatherService;
@@ -48,18 +52,21 @@ export interface TripGenerationWorkflowResult {
   repaired: boolean;
   model: string;
   promptVersion: string;
+  traceId: string;
 }
 
 /**
  * 运行端到端 Trip 生成工作流
- * 严格按照第 11 节 AI Workflow 阶段执行，并推进 Job 进度与状态
+ * 严格按照第 11 节 AI Workflow 阶段执行，推进 Job 进度，并记录结构化 AI 审计日志
  */
 export async function runTripGenerationWorkflow(
   input: TripGenerationWorkflowInput,
   dependencies: TripGenerationWorkflowDependencies
 ): Promise<TripGenerationWorkflowResult> {
   const { db, jobRepo, llmProvider, mapProvider, weatherService, routeProvider } = dependencies;
+  const aiLogRepo = dependencies.aiLogRepo ?? new AiLogRepository(db);
   const { tripId, jobId } = input;
+  const traceId = input.traceId || generateTraceId();
 
   // 0. 读取 Trip
   const trip = await findTripById(db, tripId);
@@ -77,7 +84,38 @@ export async function runTripGenerationWorkflow(
 
   let parsedConstraints = null;
   if (trip.additionalRequirements && trip.additionalRequirements.trim()) {
-    parsedConstraints = await parseRequirements(llmProvider, trip.additionalRequirements);
+    try {
+      parsedConstraints = await parseRequirements(llmProvider, trip.additionalRequirements);
+      await aiLogRepo.recordAiLog({
+        traceId,
+        tripId,
+        jobId,
+        operation: 'parse_requirements',
+        provider: (llmProvider as any).providerName ?? 'deepseek',
+        model: (llmProvider as any).modelName ?? 'deepseek-chat',
+        promptVersion: 'req-parser-v1',
+        status: 'succeeded',
+        contextSummary: {
+          destination: trip.destinationName,
+          hasAdditionalRequirements: true
+        }
+      });
+    } catch (err: unknown) {
+      await aiLogRepo.recordAiLog({
+        traceId,
+        tripId,
+        jobId,
+        operation: 'parse_requirements',
+        provider: (llmProvider as any).providerName ?? 'deepseek',
+        model: (llmProvider as any).modelName ?? 'deepseek-chat',
+        promptVersion: 'req-parser-v1',
+        status: 'failed',
+        errorCode: (err as any)?.code ?? 'PARSE_FAILED',
+        contextSummary: {
+          destination: trip.destinationName
+        }
+      });
+    }
   }
 
   const mergedConstraints: MergedTripConstraints = mergeTripConstraints(
@@ -185,19 +223,98 @@ export async function runTripGenerationWorkflow(
     await jobRepo.updateProgress(jobId, 'generating_plan', STAGE_PROGRESS_MAP.generating_plan);
   }
 
-  const generationResult = await generateAndValidateTripPlan(llmProvider, {
-    destination,
-    startDate: startDateStr,
-    endDate: endDateStr,
-    peopleCount: trip.peopleCount,
-    budget: trip.budgetTotal ? Number(trip.budgetTotal) : undefined,
-    mergedConstraints,
-    weatherList,
-    weatherEvaluations,
-    candidatePois,
-    dayGroups: dayGrouping.days,
-    routeLegs
-  });
+  let generationResult;
+  try {
+    generationResult = await generateAndValidateTripPlan(llmProvider, {
+      destination,
+      startDate: startDateStr,
+      endDate: endDateStr,
+      peopleCount: trip.peopleCount,
+      budget: trip.budgetTotal ? Number(trip.budgetTotal) : undefined,
+      mergedConstraints,
+      weatherList,
+      weatherEvaluations,
+      candidatePois,
+      dayGroups: dayGrouping.days,
+      routeLegs
+    });
+
+    if (!generationResult.repaired) {
+      await aiLogRepo.recordAiLog({
+        traceId,
+        tripId,
+        jobId,
+        operation: 'generate_trip_plan',
+        provider: (llmProvider as any).providerName ?? 'deepseek',
+        model: generationResult.model,
+        promptVersion: generationResult.promptVersion,
+        inputTokens: generationResult.usage.inputTokens,
+        outputTokens: generationResult.usage.outputTokens,
+        latencyMs: generationResult.latencyMs,
+        status: 'succeeded',
+        contextSummary: {
+          destination: destination.name,
+          daysCount,
+          attempts: generationResult.attempts,
+          repaired: false
+        }
+      });
+    } else {
+      await aiLogRepo.recordAiLog({
+        traceId,
+        tripId,
+        jobId,
+        operation: 'generate_trip_plan',
+        provider: (llmProvider as any).providerName ?? 'deepseek',
+        model: generationResult.model,
+        promptVersion: generationResult.promptVersion,
+        status: 'failed',
+        errorCode: 'REPAIR_TRIGGERED',
+        contextSummary: {
+          destination: destination.name,
+          daysCount,
+          repairErrors: generationResult.repairErrors?.map((e) => e.code)
+        }
+      });
+
+      await aiLogRepo.recordAiLog({
+        traceId,
+        tripId,
+        jobId,
+        operation: 'repair_trip_plan',
+        provider: (llmProvider as any).providerName ?? 'deepseek',
+        model: generationResult.model,
+        promptVersion: generationResult.promptVersion,
+        inputTokens: generationResult.usage.inputTokens,
+        outputTokens: generationResult.usage.outputTokens,
+        latencyMs: generationResult.latencyMs,
+        status: 'succeeded',
+        contextSummary: {
+          destination: destination.name,
+          daysCount,
+          attempts: generationResult.attempts,
+          repaired: true
+        }
+      });
+    }
+  } catch (err: unknown) {
+    await aiLogRepo.recordAiLog({
+      traceId,
+      tripId,
+      jobId,
+      operation: 'generate_trip_plan',
+      provider: (llmProvider as any).providerName ?? 'deepseek',
+      model: (llmProvider as any).modelName ?? 'deepseek-chat',
+      promptVersion: 'generate-trip-v1',
+      status: 'failed',
+      errorCode: (err as any)?.code ?? 'AI_FAILED',
+      contextSummary: {
+        destination: destination.name,
+        daysCount
+      }
+    });
+    throw err;
+  }
 
   // 6. Stage 6: validating_saving (95%)
   if (jobRepo && jobId) {
@@ -232,7 +349,7 @@ export async function runTripGenerationWorkflow(
     attempts: generationResult.attempts,
     repaired: generationResult.repaired,
     model: generationResult.model,
-    promptVersion: generationResult.promptVersion
+    promptVersion: generationResult.promptVersion,
+    traceId
   };
 }
-

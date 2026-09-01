@@ -8,4 +8,5 @@ export * from './trip-repair.js';
 export * from './prompts/requirement.prompt.js';
 export * from './prompts/generate-trip.js';
 export * from './prompts/repair.prompt.js';
+export * from './prompts/regenerate-day.prompt.js';
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import Taro, { useRouter } from '@tarojs/taro';
-import { Button, ScrollView, Text, View } from '@tarojs/components';
+import Taro, { useRouter, useShareAppMessage, useShareTimeline } from '@tarojs/taro';
+import { Button, ScrollView, Text, Textarea, View } from '@tarojs/components';
 import type {
   TripDetail,
   TripItem,
@@ -9,7 +9,16 @@ import type {
   TransportPreference
 } from '@travel-miniapp/schemas';
 import { ApiError } from '../../services/api.ts';
-import { formatApiError, getTripDetail } from '../../services/trip.ts';
+import {
+  adjustTrip,
+  formatApiError,
+  getTripDetail,
+  toggleFavorite,
+  deleteTrip,
+  refreshTripWeather,
+  regenerateDay,
+  replaceTripItem
+} from '../../services/trip.ts';
 import { isNetworkError } from '../../services/error-message.ts';
 import { PREFERENCE_LABELS } from '../../components/preference-selector/index.tsx';
 import { DayTimeline } from '../../components/day-timeline/index.tsx';
@@ -47,6 +56,12 @@ export default function TripDetailPage() {
   const [trip, setTrip] = useState<TripDetail | null>(null);
   const [errorText, setErrorText] = useState('');
   const [activeDayIndex, setActiveDayIndex] = useState(0);
+  const [regeneratingDay, setRegeneratingDay] = useState(false);
+  const [replacingItem, setReplacingItem] = useState(false);
+  const [adjustingTrip, setAdjustingTrip] = useState(false);
+  const [adjustModalVisible, setAdjustModalVisible] = useState(false);
+  const [adjustInputText, setAdjustInputText] = useState('');
+  const [refreshingWeather, setRefreshingWeather] = useState(false);
 
   const fetchDetail = useCallback(async () => {
     if (!tripId) {
@@ -90,6 +105,20 @@ export default function TripDetailPage() {
     fetchDetail();
   }, [fetchDetail]);
 
+  useShareAppMessage(() => {
+    return {
+      title: trip ? `${trip.destinationName}旅游攻略 - 共${trip.planSnapshot?.days?.length || 1}天行程` : 'AI 旅游攻略',
+      path: `/pages/trip-detail/index?id=${encodeURIComponent(tripId || '')}`
+    };
+  });
+
+  useShareTimeline(() => {
+    return {
+      title: trip ? `${trip.destinationName}定制旅游攻略` : 'AI 旅游攻略',
+      query: `id=${encodeURIComponent(tripId || '')}`
+    };
+  });
+
   const goHome = () => {
     Taro.reLaunch({ url: '/pages/index/index' });
   };
@@ -106,6 +135,249 @@ export default function TripDetailPage() {
         url: `/pages/place-detail/index?tripId=${tripId}&itemId=${item.clientId}${item.poiId ? `&poiId=${item.poiId}` : ''}`
       });
     }
+  };
+
+  const handleToggleFavorite = async () => {
+    if (!trip) return;
+    const nextFavorite = !trip.isFavorite;
+    try {
+      await toggleFavorite(trip.id, nextFavorite);
+      setTrip((prev) => (prev ? { ...prev, isFavorite: nextFavorite } : null));
+      Taro.showToast({
+        title: nextFavorite ? '已加入收藏' : '已取消收藏',
+        icon: 'success'
+      });
+    } catch (err: unknown) {
+      Taro.showToast({
+        title: formatApiError(err),
+        icon: 'none'
+      });
+    }
+  };
+
+  const handleDeleteTrip = () => {
+    if (!trip) return;
+    if (trip.status === 'generating') {
+      Taro.showToast({
+        title: '攻略生成中，暂不可删除',
+        icon: 'none'
+      });
+      return;
+    }
+
+    Taro.showModal({
+      title: '确认删除攻略',
+      content: `确定要删除「${trip.destinationName}」这篇旅游攻略吗？删除后将无法恢复。`,
+      confirmText: '删除',
+      confirmColor: '#e53935',
+      cancelText: '取消',
+      success: async (res) => {
+        if (res.confirm) {
+          try {
+            await deleteTrip(trip.id);
+            Taro.showToast({
+              title: '攻略已删除',
+              icon: 'success'
+            });
+            setTimeout(() => {
+              Taro.reLaunch({ url: '/pages/trips/index' });
+            }, 600);
+          } catch (err: unknown) {
+            Taro.showToast({
+              title: formatApiError(err),
+              icon: 'none'
+            });
+          }
+        }
+      }
+    });
+  };
+
+  const handleRegenerateCurrentDay = async (targetDayIndex: number, targetDayDate: string) => {
+    if (!trip || regeneratingDay) return;
+
+    Taro.showModal({
+      title: `重算第 ${targetDayIndex} 天行程`,
+      content: `将根据最新天气与周边候选重新规划「第 ${targetDayIndex} 天 (${targetDayDate})」的行程，其他天行程保持不变并升级新版本。`,
+      confirmText: '开始重算',
+      cancelText: '取消',
+      success: async (res) => {
+        if (res.confirm) {
+          try {
+            setRegeneratingDay(true);
+            Taro.showLoading({ title: 'AI 正在重算此日...' });
+            const response = await regenerateDay(trip.id, {
+              dayIndex: targetDayIndex,
+              expectedCurrentVersion: trip.currentVersion
+            });
+            Taro.hideLoading();
+            Taro.showToast({
+              title: `第 ${targetDayIndex} 天已更新至 v${response.version}`,
+              icon: 'success'
+            });
+            setTrip((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    currentVersion: response.version,
+                    planSnapshot: response.planSnapshot
+                  }
+                : null
+            );
+          } catch (err: unknown) {
+            Taro.hideLoading();
+            Taro.showToast({
+              title: formatApiError(err),
+              icon: 'none'
+            });
+          } finally {
+            setRegeneratingDay(false);
+          }
+        }
+      }
+    });
+  };
+
+  const handleReplaceItem = (item: TripItem) => {
+    if (!trip || replacingItem || regeneratingDay) return;
+
+    Taro.showModal({
+      title: `替换地点「${item.name}」`,
+      content: `AI 将在附近精选候选地点中为您挑选同类替代地点，并重新规划前后相邻路线。`,
+      confirmText: '开始替换',
+      cancelText: '取消',
+      success: async (res) => {
+        if (res.confirm) {
+          try {
+            setReplacingItem(true);
+            Taro.showLoading({ title: 'AI 正在替换地点...' });
+            const currentDayObj = (trip.planSnapshot?.days || [])[activeDayIndex];
+            const targetDayIndex = currentDayObj?.dayIndex || 1;
+            const response = await replaceTripItem(trip.id, {
+              dayIndex: targetDayIndex,
+              itemClientId: item.clientId,
+              expectedCurrentVersion: trip.currentVersion
+            });
+            Taro.hideLoading();
+            Taro.showToast({
+              title: `已替换为「${response.replacedItem.name}」`,
+              icon: 'success'
+            });
+            setTrip((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    currentVersion: response.version,
+                    planSnapshot: response.planSnapshot
+                  }
+                : null
+            );
+          } catch (err: unknown) {
+            Taro.hideLoading();
+            Taro.showToast({
+              title: formatApiError(err),
+              icon: 'none'
+            });
+          } finally {
+            setReplacingItem(false);
+          }
+        }
+      }
+    });
+  };
+
+  const handleSubmitAdjust = async (customInstruction?: string) => {
+    const instruction = (customInstruction || adjustInputText).trim();
+    if (!instruction || !trip || adjustingTrip || regeneratingDay || replacingItem) return;
+
+    try {
+      setAdjustingTrip(true);
+      setAdjustModalVisible(false);
+      Taro.showLoading({ title: 'AI 正在理解并调整...' });
+      const currentDayObj = (trip.planSnapshot?.days || [])[activeDayIndex];
+      const targetDayIndex = currentDayObj?.dayIndex || 1;
+
+      const response = await adjustTrip(trip.id, {
+        instruction,
+        expectedCurrentVersion: trip.currentVersion,
+        targetDayIndex
+      });
+
+      Taro.hideLoading();
+      Taro.showToast({
+        title: response.summary || '已成功调整行程',
+        icon: 'success'
+      });
+      setTrip((prev) =>
+        prev
+          ? {
+              ...prev,
+              currentVersion: response.version,
+              planSnapshot: response.planSnapshot
+            }
+          : null
+      );
+      setAdjustInputText('');
+    } catch (err: unknown) {
+      Taro.hideLoading();
+      Taro.showToast({
+        title: formatApiError(err),
+        icon: 'none'
+      });
+    } finally {
+      setAdjustingTrip(false);
+    }
+  };
+
+  const hasClimateOrUnavailableWeather = Boolean(
+    (trip?.planSnapshot?.weather || []).some(
+      (w) => w.weatherType === 'climate_reference' || w.weatherType === 'unavailable'
+    )
+  );
+
+  const handleRefreshWeather = async () => {
+    if (!trip || refreshingWeather) return;
+
+    try {
+      setRefreshingWeather(true);
+      Taro.showLoading({ title: '正在刷新天气预报...' });
+      const response = await refreshTripWeather(trip.id, {
+        expectedCurrentVersion: trip.currentVersion
+      });
+      Taro.hideLoading();
+      Taro.showToast({
+        title: response.notice || '天气已更新',
+        icon: 'success'
+      });
+      if (response.refreshed) {
+        setTrip((prev) =>
+          prev
+            ? {
+                ...prev,
+                currentVersion: response.version,
+                planSnapshot: response.planSnapshot
+              }
+            : null
+        );
+      }
+    } catch (err: unknown) {
+      Taro.hideLoading();
+      Taro.showToast({
+        title: formatApiError(err),
+        icon: 'none'
+      });
+    } finally {
+      setRefreshingWeather(false);
+    }
+  };
+
+  const handleOpenTripMap = () => {
+    if (!trip) return;
+    const currentDayObj = (trip.planSnapshot?.days || [])[activeDayIndex];
+    const targetDayIndex = currentDayObj?.dayIndex || 1;
+    Taro.navigateTo({
+      url: `/pages/trip-map/index?id=${trip.id}&dayIndex=${targetDayIndex}`
+    });
   };
 
   if (pageState === 'loading') {
@@ -192,9 +464,26 @@ export default function TripDetailPage() {
       {/* Header Info Card */}
       <View className="header-card">
         <View className="header-title-row">
-          <Text className="header-title">{trip.destinationName}</Text>
-          <View className={`status-tag ${currentStatus.cls}`}>
-            <Text className="status-tag__text">{currentStatus.label}</Text>
+          <View className="header-title-left">
+            <Text className="header-title">{trip.destinationName}</Text>
+            <View className={`status-tag ${currentStatus.cls}`}>
+              <Text className="status-tag__text">{currentStatus.label}</Text>
+            </View>
+          </View>
+          <View className="header-actions">
+            <View
+              className={`header-btn ${trip.isFavorite ? 'header-btn--fav-active' : ''}`}
+              onClick={handleToggleFavorite}
+            >
+              <Text className="header-btn__icon">{trip.isFavorite ? '★' : '☆'}</Text>
+              <Text className="header-btn__text">{trip.isFavorite ? '已收藏' : '收藏'}</Text>
+            </View>
+            {trip.status !== 'generating' && (
+              <View className="header-btn header-btn--delete" onClick={handleDeleteTrip}>
+                <Text className="header-btn__icon">🗑️</Text>
+                <Text className="header-btn__text">删除</Text>
+              </View>
+            )}
           </View>
         </View>
 
@@ -265,6 +554,24 @@ export default function TripDetailPage() {
         </View>
       )}
 
+      {/* Weather Refresh Banner (for far-future trips entering forecast window) */}
+      {hasClimateOrUnavailableWeather && trip.status === 'ready' && (
+        <View className="weather-refresh-banner">
+          <View className="weather-refresh-info">
+            <Text className="weather-refresh-icon">💡</Text>
+            <Text className="weather-refresh-text">出行临近，可一键刷新为最新实时天气预报</Text>
+          </View>
+          <View
+            className={`weather-refresh-btn ${refreshingWeather ? 'weather-refresh-btn--disabled' : ''}`}
+            onClick={handleRefreshWeather}
+          >
+            <Text className="weather-refresh-btn__text">
+              {refreshingWeather ? '刷新中...' : '立即刷新'}
+            </Text>
+          </View>
+        </View>
+      )}
+
       {/* Main Content: Timeline vs Draft states */}
       {trip.status === 'ready' && plan && days.length > 0 ? (
         <View className="plan-container">
@@ -289,13 +596,43 @@ export default function TripDetailPage() {
             </ScrollView>
           </View>
 
-          {/* Active Day Timeline */}
+          {/* Active Day Action & Timeline */}
           {currentDay && (
-            <DayTimeline
-              day={currentDay}
-              weather={matchingWeather}
-              onItemClick={handleItemClick}
-            />
+            <>
+              <View className="day-action-row">
+                <Text className="day-action-tip">版本 v{trip.currentVersion} · 局部微调与重算</Text>
+                <View className="day-action-group">
+                  <View className="day-action-btn" onClick={handleOpenTripMap}>
+                    <Text className="day-action-btn__icon">🗺️</Text>
+                    <Text className="day-action-btn__text">地图</Text>
+                  </View>
+                  {trip.isOwner !== false && (
+                    <>
+                      <View
+                        className={`day-action-btn ${adjustingTrip ? 'day-action-btn--disabled' : ''}`}
+                        onClick={() => setAdjustModalVisible(true)}
+                      >
+                        <Text className="day-action-btn__icon">💬</Text>
+                        <Text className="day-action-btn__text">{adjustingTrip ? '调整中...' : '智能调整'}</Text>
+                      </View>
+                      <View
+                        className={`day-action-btn ${regeneratingDay ? 'day-action-btn--disabled' : ''}`}
+                        onClick={() => handleRegenerateCurrentDay(currentDay.dayIndex, currentDay.date)}
+                      >
+                        <Text className="day-action-btn__icon">🔄</Text>
+                        <Text className="day-action-btn__text">{regeneratingDay ? '重算中...' : '重算此日'}</Text>
+                      </View>
+                    </>
+                  )}
+                </View>
+              </View>
+              <DayTimeline
+                day={currentDay}
+                weather={matchingWeather}
+                onItemClick={handleItemClick}
+                onReplaceItem={trip.isOwner !== false ? handleReplaceItem : undefined}
+              />
+            </>
           )}
 
           {/* Accommodation Suggestions Section */}
@@ -418,6 +755,59 @@ export default function TripDetailPage() {
                     : trip.status === 'failed'
                       ? '重新生成'
                       : '查看生成'}
+              </Button>
+            </View>
+          </View>
+        </View>
+      )}
+
+      {/* Natural Language Adjustment Modal */}
+      {adjustModalVisible && (
+        <View className="adjust-modal-mask" onClick={() => setAdjustModalVisible(false)}>
+          <View className="adjust-modal-container" onClick={(e) => e.stopPropagation()}>
+            <View className="adjust-modal-header">
+              <Text className="adjust-modal-title">💬 AI 智能调整行程</Text>
+              <Text className="adjust-modal-close" onClick={() => setAdjustModalVisible(false)}>
+                ✕
+              </Text>
+            </View>
+            <Textarea
+              className="adjust-textarea"
+              placeholder="请输入您的调整要求，如：这天太累了想轻松点、减少步行、晚上想加个夜市、推迟到上午10点出发等"
+              value={adjustInputText}
+              onInput={(e) => setAdjustInputText(e.detail.value)}
+              maxlength={300}
+            />
+            <Text className="quick-chips-title">💡 快捷建议（点击直接执行）：</Text>
+            <View className="quick-chips-container">
+              {[
+                '这一天太累了，想放慢节奏轻松一点',
+                '减少步行距离，偏好轻松或室内游玩',
+                '晚上想增加特色夜市或美食街',
+                '推迟出发时间，上午想睡个懒觉'
+              ].map((chip, idx) => (
+                <View
+                  key={idx}
+                  className="quick-chip"
+                  onClick={() => handleSubmitAdjust(chip)}
+                >
+                  <Text className="quick-chip__text">{chip}</Text>
+                </View>
+              ))}
+            </View>
+            <View className="adjust-modal-footer">
+              <Button
+                className="adjust-btn adjust-btn--cancel"
+                onClick={() => setAdjustModalVisible(false)}
+              >
+                取消
+              </Button>
+              <Button
+                className="adjust-btn adjust-btn--confirm"
+                onClick={() => handleSubmitAdjust()}
+                disabled={!adjustInputText.trim()}
+              >
+                开始调整
               </Button>
             </View>
           </View>

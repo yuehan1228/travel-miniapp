@@ -7,14 +7,20 @@ import {
   TripIdParamsSchema,
   TripListResponseDataSchema,
   TripSummarySchema,
+  TripVersionDetailSchema,
+  TripVersionListResponseDataSchema,
+  TripVersionParamsSchema,
   type CreateTripInput,
   type ListTripsQuery,
-  type TripIdParams
+  type TripIdParams,
+  type TripVersionParams
 } from '@travel-miniapp/schemas';
 import type { TripService } from './trip.service.js';
+import { TripVersionService } from './trip-version.service.js';
 
 export interface TripRoutesOptions {
   tripService: TripService;
+  tripVersionService?: TripVersionService;
   authHook: onRequestHookHandler;
 }
 
@@ -23,6 +29,8 @@ export const tripRoutes: FastifyPluginAsync<TripRoutesOptions> = async (
   options
 ) => {
   const { tripService, authHook } = options;
+  const tripVersionService = options.tripVersionService ?? new TripVersionService((tripService as any).db);
+
 
   app.post<{ Body: CreateTripInput }>(
     '/trips',
@@ -79,6 +87,47 @@ export const tripRoutes: FastifyPluginAsync<TripRoutesOptions> = async (
       const trip = await tripService.getTripDetail(req.user!.id, req.params.id);
       return {
         data: trip,
+        requestId: req.id
+      };
+    }
+  );
+
+  app.get<{ Params: TripIdParams }>(
+    '/trips/:id/versions',
+    {
+      onRequest: [authHook],
+      schema: {
+        params: TripIdParamsSchema,
+        response: {
+          200: ApiSuccessSchema(TripVersionListResponseDataSchema)
+        }
+      }
+    },
+    async (req) => {
+      const items = await tripVersionService.listVersions(req.user!.id, req.params.id);
+      return {
+        data: { items },
+        requestId: req.id
+      };
+    }
+  );
+
+  app.get<{ Params: TripVersionParams }>(
+    '/trips/:id/versions/:version',
+    {
+      onRequest: [authHook],
+      schema: {
+        params: TripVersionParamsSchema,
+        response: {
+          200: ApiSuccessSchema(TripVersionDetailSchema)
+        }
+      }
+    },
+    async (req) => {
+      const versionNumber = Number(req.params.version);
+      const detail = await tripVersionService.getVersion(req.user!.id, req.params.id, versionNumber);
+      return {
+        data: detail,
         requestId: req.id
       };
     }

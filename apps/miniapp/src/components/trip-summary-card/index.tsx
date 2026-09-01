@@ -6,6 +6,8 @@ import './index.scss';
 export interface TripSummaryCardProps {
   trip: TripSummary;
   onClick?: (trip: TripSummary) => void;
+  onToggleFavorite?: (trip: TripSummary, e: any) => void;
+  onDelete?: (trip: TripSummary, e: any) => void;
 }
 
 const STATUS_CONFIG: Record<TripStatus, { label: string; cls: string }> = {
@@ -16,7 +18,7 @@ const STATUS_CONFIG: Record<TripStatus, { label: string; cls: string }> = {
   failed: { label: '生成未完成', cls: 'status-tag--failed' }
 };
 
-export function TripSummaryCard({ trip, onClick }: TripSummaryCardProps) {
+export function TripSummaryCard({ trip, onClick, onToggleFavorite, onDelete }: TripSummaryCardProps) {
   const statusCfg = STATUS_CONFIG[trip.status] || {
     label: trip.status,
     cls: 'status-tag--default'
@@ -28,17 +30,49 @@ export function TripSummaryCard({ trip, onClick }: TripSummaryCardProps) {
     }
   };
 
+  const handleFavoriteClick = (e: any) => {
+    e.stopPropagation?.();
+    if (onToggleFavorite) {
+      onToggleFavorite(trip, e);
+    }
+  };
+
+  const handleDeleteClick = (e: any) => {
+    e.stopPropagation?.();
+    if (onDelete) {
+      onDelete(trip, e);
+    }
+  };
+
   return (
     <View className={`trip-summary-card trip-summary-card--${trip.status}`} onClick={handleClick}>
       <View className="card-top-row">
         <View className="card-dest-box">
           <Text className="card-dest-name">{trip.destinationName}</Text>
+          {trip.isFavorite && (
+            <Text className="card-favorite-star">⭐</Text>
+          )}
           {trip.departureCity && (
             <Text className="card-dept-name">（从 {trip.departureCity} 出发）</Text>
           )}
         </View>
-        <View className={`status-tag ${statusCfg.cls}`}>
-          <Text className="status-tag__text">{statusCfg.label}</Text>
+        <View className="card-top-actions">
+          {onToggleFavorite && (
+            <View
+              className={`card-action-btn ${trip.isFavorite ? 'card-action-btn--fav-active' : ''}`}
+              onClick={handleFavoriteClick}
+            >
+              <Text className="card-action-icon">{trip.isFavorite ? '★' : '☆'}</Text>
+            </View>
+          )}
+          {onDelete && trip.status !== 'generating' && (
+            <View className="card-action-btn card-action-btn--delete" onClick={handleDeleteClick}>
+              <Text className="card-action-icon">🗑️</Text>
+            </View>
+          )}
+          <View className={`status-tag ${statusCfg.cls}`}>
+            <Text className="status-tag__text">{statusCfg.label}</Text>
+          </View>
         </View>
       </View>
 

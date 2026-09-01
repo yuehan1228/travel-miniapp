@@ -27,20 +27,18 @@ function createMockDb() {
         }
       })
     }),
-    select: () => ({
-      from: () => ({
-        where: (condition: any) => ({
-          limit: async (lim: number) => {
-            const results = Array.from(store.values()).filter((r) => !r.deletedAt);
-            return results.slice(0, lim);
-          },
-          orderBy: () => ({
-            limit: async (lim: number) => {
-              const results = Array.from(store.values()).filter((r) => !r.deletedAt);
-              return results.slice(0, lim);
-            }
-          })
-        })
+    select: (cols?: any) => ({
+      from: (table?: any) => ({
+        where: (condition: any) => {
+          const results = Array.from(store.values()).filter((r) => !r.deletedAt);
+          return {
+            limit: async (lim: number) => results.slice(0, lim),
+            orderBy: () => ({
+              limit: async (lim: number) => results.slice(0, lim)
+            }),
+            then: (resolve: any, reject?: any) => Promise.resolve([]).then(resolve, reject)
+          };
+        }
       })
     }),
     update: (table: any) => ({

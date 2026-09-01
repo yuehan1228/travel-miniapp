@@ -1,5 +1,7 @@
 import { Value, type TSchema } from '@travel-miniapp/schemas';
 import { AppError } from '../../errors.js';
+import { ProviderError } from '../provider-error.js';
+import { parseRetryAfterHeader, withRetry } from '../retry.js';
 import type {
   LLMProvider,
   LLMStructuredInput,
@@ -73,62 +75,128 @@ export class OpenAICompatibleProvider implements LLMProvider {
       requestBody.response_format = { type: 'json_object' };
     }
 
-    let rawData: OpenAICompletionResponse;
+    const rawData = await withRetry(async () => {
+      let response: Response;
 
-    try {
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${this.config.apiKey}`
-        },
-        body: JSON.stringify(requestBody),
-        signal: AbortSignal.timeout(this.config.timeoutMs ?? 30_000)
-      });
+      try {
+        response = await fetch(url, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${this.config.apiKey}`
+          },
+          body: JSON.stringify(requestBody),
+          signal: AbortSignal.timeout(this.config.timeoutMs ?? 30_000)
+        });
+      } catch (err: unknown) {
+        if (err instanceof AppError) {
+          throw err;
+        }
+        if (err instanceof Error && err.name === 'TimeoutError') {
+          throw new ProviderError({
+            provider: 'openai_compatible',
+            code: 'AI_UNAVAILABLE',
+            statusCode: 503,
+            message: 'LLM provider request timed out',
+            retryable: true,
+            cause: err
+          });
+        }
+        throw new ProviderError({
+          provider: 'openai_compatible',
+          code: 'AI_UNAVAILABLE',
+          statusCode: 503,
+          message: 'LLM provider service unavailable',
+          retryable: true,
+          cause: err
+        });
+      }
 
       if (!response.ok) {
+        const retryAfterMs = parseRetryAfterHeader(response.headers?.get('Retry-After'));
         if (response.status === 401 || response.status === 403) {
-          throw new AppError('UNAUTHORIZED', 502, 'LLM provider authentication failed');
+          throw new ProviderError({
+            provider: 'openai_compatible',
+            code: 'UNAUTHORIZED',
+            statusCode: 502,
+            message: 'LLM provider authentication failed',
+            retryable: false
+          });
         }
         if (response.status === 429) {
-          throw new AppError('PROVIDER_QUOTA_EXCEEDED', 429, 'LLM provider quota exceeded or rate limited');
+          throw new ProviderError({
+            provider: 'openai_compatible',
+            code: 'PROVIDER_QUOTA_EXCEEDED',
+            statusCode: 429,
+            message: 'LLM provider quota exceeded or rate limited',
+            retryable: true,
+            retryAfterMs
+          });
         }
         if (response.status === 400) {
-          throw new AppError('VALIDATION_ERROR', 400, 'Invalid request parameter for LLM provider');
+          throw new ProviderError({
+            provider: 'openai_compatible',
+            code: 'VALIDATION_ERROR',
+            statusCode: 400,
+            message: 'Invalid request parameter for LLM provider',
+            retryable: false
+          });
         }
-        throw new AppError('AI_UNAVAILABLE', 503, `LLM provider HTTP error: ${response.status}`);
+        throw new ProviderError({
+          provider: 'openai_compatible',
+          code: 'AI_UNAVAILABLE',
+          statusCode: 503,
+          message: `LLM provider HTTP error: ${response.status}`,
+          retryable: true
+        });
       }
 
-      rawData = (await response.json()) as OpenAICompletionResponse;
-    } catch (err: unknown) {
-      if (err instanceof AppError) {
-        throw err;
-      }
-      if (err instanceof Error && err.name === 'TimeoutError') {
-        throw new AppError('AI_UNAVAILABLE', 503, 'LLM provider request timed out');
-      }
-      throw new AppError('AI_UNAVAILABLE', 503, 'LLM provider service unavailable');
-    }
+      return (await response.json()) as OpenAICompletionResponse;
+    }, this.config.retryOptions);
 
     if (!rawData.choices || !Array.isArray(rawData.choices) || rawData.choices.length === 0) {
-      throw new AppError('AI_INVALID_OUTPUT', 502, 'LLM provider returned no choices');
+      throw new ProviderError({
+        provider: 'openai_compatible',
+        code: 'AI_INVALID_OUTPUT',
+        statusCode: 502,
+        message: 'LLM provider returned no choices',
+        retryable: false
+      });
     }
 
     const choice = rawData.choices[0];
     if (choice.message?.refusal) {
-      throw new AppError('AI_INVALID_OUTPUT', 502, `LLM model refused request: ${choice.message.refusal}`);
+      throw new ProviderError({
+        provider: 'openai_compatible',
+        code: 'AI_INVALID_OUTPUT',
+        statusCode: 502,
+        message: `LLM model refused request: ${choice.message.refusal}`,
+        retryable: false
+      });
     }
 
     const content = choice.message?.content?.trim();
     if (!content) {
-      throw new AppError('AI_INVALID_OUTPUT', 502, 'LLM provider returned empty response content');
+      throw new ProviderError({
+        provider: 'openai_compatible',
+        code: 'AI_INVALID_OUTPUT',
+        statusCode: 502,
+        message: 'LLM provider returned empty response content',
+        retryable: false
+      });
     }
 
     let parsedData: unknown;
     try {
       parsedData = JSON.parse(content);
     } catch {
-      throw new AppError('AI_INVALID_OUTPUT', 502, 'Invalid JSON returned by LLM provider');
+      throw new ProviderError({
+        provider: 'openai_compatible',
+        code: 'AI_INVALID_OUTPUT',
+        statusCode: 502,
+        message: 'Invalid JSON returned by LLM provider',
+        retryable: false
+      });
     }
 
     // Validate parsed output against TypeBox schema if available
@@ -138,7 +206,13 @@ export class OpenAICompatibleProvider implements LLMProvider {
         if (isTypeBoxSchema) {
           const isValid = Value.Check(input.schema as TSchema, parsedData);
           if (!isValid) {
-            throw new AppError('AI_INVALID_OUTPUT', 502, 'LLM output failed schema validation');
+            throw new ProviderError({
+              provider: 'openai_compatible',
+              code: 'AI_INVALID_OUTPUT',
+              statusCode: 502,
+              message: 'LLM output failed schema validation',
+              retryable: false
+            });
           }
         }
       }
@@ -165,4 +239,3 @@ export class OpenAICompatibleProvider implements LLMProvider {
     };
   }
 }
-

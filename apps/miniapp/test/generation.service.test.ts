@@ -117,6 +117,7 @@ test('generation service: startTripGeneration and getGenerationStatus API calls'
   // 3. Verify request headers and URLs
   assert.equal(requestsMade.length, 2);
   assert.ok(requestsMade[0].header['Authorization'].startsWith('Bearer mock_jwt_token'));
+  assert.equal(requestsMade[0].header['content-type'], undefined);
   assert.ok(requestsMade[1].header['Authorization'].startsWith('Bearer mock_jwt_token'));
 });
 
@@ -155,4 +156,3 @@ test('generation service: handles failed status response and error unwrap', asyn
   assert.equal(status.errorCode, 'AI_INVALID_OUTPUT');
   assert.ok(status.errorMessage?.includes('未能通过校验'));
 });
-

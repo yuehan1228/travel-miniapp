@@ -6,11 +6,16 @@ import './index.scss';
 
 export default function ProfilePage() {
   const [tripCount, setTripCount] = useState<number | null>(null);
+  const [favoriteCount, setFavoriteCount] = useState<number | null>(null);
 
   const fetchStats = useCallback(async () => {
     try {
-      const res = await listUserTrips({ limit: 50 });
-      setTripCount((res.items || []).length);
+      const [allRes, favRes] = await Promise.all([
+        listUserTrips({ limit: 50 }),
+        listUserTrips({ limit: 50, favorite: true })
+      ]);
+      setTripCount((allRes.items || []).length);
+      setFavoriteCount((favRes.items || []).length);
     } catch {
       // 忽略非关键统计失败
     }
@@ -55,6 +60,19 @@ export default function ProfilePage() {
           <View className="menu-item-right">
             {tripCount !== null && (
               <Text className="menu-badge">{tripCount} 篇</Text>
+            )}
+            <Text className="menu-arrow">›</Text>
+          </View>
+        </View>
+
+        <View className="menu-item" onClick={goToTrips}>
+          <View className="menu-item-left">
+            <Text className="menu-icon">⭐</Text>
+            <Text className="menu-title">我的收藏</Text>
+          </View>
+          <View className="menu-item-right">
+            {favoriteCount !== null && (
+              <Text className="menu-badge">{favoriteCount} 篇</Text>
             )}
             <Text className="menu-arrow">›</Text>
           </View>

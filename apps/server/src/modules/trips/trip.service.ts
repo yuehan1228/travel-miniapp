@@ -1,8 +1,16 @@
 import type {
+  AdjustTripInput,
+  AdjustTripResponseData,
   CreateTripInput,
   GenerateTripResponseData,
   GenerationStatus,
   ListTripsQuery,
+  RefreshWeatherInput,
+  RefreshWeatherResponseData,
+  RegenerateDayInput,
+  RegenerateDayResponseData,
+  ReplaceItemInput,
+  ReplaceItemResponseData,
   TripDetail,
   TripListResponseData,
   TripSummary
@@ -21,6 +29,15 @@ import {
 } from './trip.repository.js';
 import { findTripVersionByTripIdAndVersion } from './trip-version.repository.js';
 import { mapTripDetail } from './trip-detail.mapper.js';
+import { isFavorite, getUserFavoriteTripIds } from '../favorites/favorite.repository.js';
+import { runRegenerateDayWorkflow } from '../../worker/regenerate-day.workflow.js';
+import { runReplaceItemWorkflow } from '../../worker/replace-item.workflow.js';
+import { runAdjustTripWorkflow } from '../../worker/adjust-trip.workflow.js';
+import { runRefreshWeatherWorkflow } from '../../worker/refresh-weather.workflow.js';
+import type { LLMProvider } from '../../providers/llm/index.js';
+import type { MapProvider } from '../../providers/map/map-provider.js';
+import type { RouteProvider } from '../../providers/route/route-provider.js';
+import type { WeatherService } from '../weather/weather.service.js';
 
 export function formatTripSummary(trip: Trip): TripSummary {
   return {
@@ -119,7 +136,12 @@ export class TripService {
       );
     }
 
-    return mapTripDetail(trip, currentVersionRecord);
+    const detail = mapTripDetail(trip, currentVersionRecord);
+    const isFav = await isFavorite(this.db, userId, tripId);
+    return {
+      ...detail,
+      isFavorite: isFav
+    };
   }
 
   async listTrips(userId: string, query: ListTripsQuery = {}): Promise<TripListResponseData> {
@@ -141,11 +163,17 @@ export class TripService {
       }
     }
 
+    const isFavFilter = query.favorite === true || (query.favorite as any) === 'true';
+
     const items = await listTripsByUserId(this.db, userId, {
       limit,
       cursorUpdatedAt,
-      cursorId
+      cursorId,
+      favorite: isFavFilter
     });
+
+    const tripIds = items.map((t) => t.id);
+    const favoriteSet = await getUserFavoriteTripIds(this.db, userId, tripIds);
 
     let nextCursor: string | null = null;
     if (items.length === limit) {
@@ -159,7 +187,10 @@ export class TripService {
     }
 
     return {
-      items: items.map(formatTripSummary),
+      items: items.map((t) => ({
+        ...formatTripSummary(t),
+        isFavorite: favoriteSet.has(t.id)
+      })),
       nextCursor
     };
   }
@@ -240,6 +271,115 @@ export class TripService {
       createdAt: job.createdAt.toISOString(),
       updatedAt: job.updatedAt.toISOString()
     };
+  }
+
+  async regenerateDay(
+    userId: string,
+    tripId: string,
+    input: RegenerateDayInput,
+    dependencies: {
+      llmProvider: LLMProvider;
+      mapProvider: MapProvider;
+      weatherService?: WeatherService;
+      routeProvider?: RouteProvider;
+    }
+  ): Promise<RegenerateDayResponseData> {
+    return runRegenerateDayWorkflow(
+      {
+        tripId,
+        dayIndex: input.dayIndex,
+        expectedCurrentVersion: input.expectedCurrentVersion,
+        additionalRequirements: input.additionalRequirements,
+        userId
+      },
+      {
+        db: this.db,
+        llmProvider: dependencies.llmProvider,
+        mapProvider: dependencies.mapProvider,
+        weatherService: dependencies.weatherService,
+        routeProvider: dependencies.routeProvider
+      }
+    );
+  }
+
+  async replaceItem(
+    userId: string,
+    tripId: string,
+    input: ReplaceItemInput,
+    dependencies: {
+      llmProvider: LLMProvider;
+      mapProvider: MapProvider;
+      weatherService?: WeatherService;
+      routeProvider?: RouteProvider;
+    }
+  ): Promise<ReplaceItemResponseData> {
+    return runReplaceItemWorkflow(
+      {
+        tripId,
+        dayIndex: input.dayIndex,
+        itemClientId: input.itemClientId,
+        expectedCurrentVersion: input.expectedCurrentVersion,
+        preferenceOrRequirement: input.preferenceOrRequirement,
+        userId
+      },
+      {
+        db: this.db,
+        llmProvider: dependencies.llmProvider,
+        mapProvider: dependencies.mapProvider,
+        weatherService: dependencies.weatherService,
+        routeProvider: dependencies.routeProvider
+      }
+    );
+  }
+
+  async adjustTrip(
+    userId: string,
+    tripId: string,
+    input: AdjustTripInput,
+    dependencies: {
+      llmProvider: LLMProvider;
+      mapProvider: MapProvider;
+      weatherService?: WeatherService;
+      routeProvider?: RouteProvider;
+    }
+  ): Promise<AdjustTripResponseData> {
+    return runAdjustTripWorkflow(
+      {
+        tripId,
+        instruction: input.instruction,
+        expectedCurrentVersion: input.expectedCurrentVersion,
+        targetDayIndex: input.targetDayIndex,
+        userId
+      },
+      {
+        db: this.db,
+        llmProvider: dependencies.llmProvider,
+        mapProvider: dependencies.mapProvider,
+        weatherService: dependencies.weatherService,
+        routeProvider: dependencies.routeProvider
+      }
+    );
+  }
+
+  async refreshWeather(
+    userId: string,
+    tripId: string,
+    input: RefreshWeatherInput,
+    dependencies: {
+      weatherService: WeatherService;
+    }
+  ): Promise<RefreshWeatherResponseData> {
+    return runRefreshWeatherWorkflow(
+      {
+        tripId,
+        expectedCurrentVersion: input.expectedCurrentVersion,
+        userId
+      },
+      {
+        db: this.db,
+        weatherService: dependencies.weatherService
+      }
+    );
   }
 }
 

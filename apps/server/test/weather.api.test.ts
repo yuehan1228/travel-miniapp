@@ -40,6 +40,18 @@ class StubRepoForApi extends WeatherRepository {
     return res;
   }
 
+  override async findStaleCache(provider: string, locationKey: string, dates: string[]) {
+    const res: any[] = [];
+    for (const d of dates) {
+      const k = `${provider}:${locationKey}:${d}`;
+      const item = this.cache.get(k);
+      if (item) {
+        res.push(item);
+      }
+    }
+    return res;
+  }
+
   override async upsertWeatherCache(records: any[]) {
     for (const r of records) {
       const k = `${r.provider}:${r.locationKey}:${r.weatherDate}`;

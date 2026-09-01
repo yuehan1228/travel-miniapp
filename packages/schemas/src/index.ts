@@ -1,6 +1,7 @@
 export * from './ai-constraint.js';
 export * from './auth.js';
 export * from './common.js';
+export * from './favorite.js';
 export * from './poi.js';
 export * from './route.js';
 export * from './trip-input.js';

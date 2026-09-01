@@ -1,3 +1,5 @@
+import { ProviderError } from '../providers/provider-error.js';
+
 export type GenerationWorkflowStage =
   | 'queued'
   | 'parsing_requirements'
@@ -27,7 +29,15 @@ export const STAGE_PROGRESS_MAP: Record<GenerationWorkflowStage, number> = {
 export function isRetryableError(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false;
 
-  const err = error as { code?: string; statusCode?: number; name?: string; message?: string };
+  if (error instanceof ProviderError) {
+    return error.retryable;
+  }
+
+  const err = error as { code?: string; statusCode?: number; name?: string; message?: string; retryable?: boolean };
+  if (typeof err.retryable === 'boolean') {
+    return err.retryable;
+  }
+
   const code = err.code ?? '';
 
   if (
@@ -36,13 +46,14 @@ export function isRetryableError(error: unknown): boolean {
     code === 'WEATHER_UNAVAILABLE' ||
     code === 'AI_UNAVAILABLE' ||
     code === 'DATABASE_UNAVAILABLE' ||
+    code === 'WECHAT_UNAVAILABLE' ||
     err.statusCode === 429 ||
     err.statusCode === 503 ||
-    err.name === 'TimeoutError'
+    err.name === 'TimeoutError' ||
+    err.name === 'AbortError'
   ) {
     return true;
   }
 
   return false;
 }
-

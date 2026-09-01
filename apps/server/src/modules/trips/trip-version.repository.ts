@@ -1,6 +1,7 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import type { TripPlan } from '@travel-miniapp/schemas';
 import type { DatabaseClient } from '../../db/client.js';
+import { AppError } from '../../errors.js';
 import {
   tripDays,
   tripItems,
@@ -14,6 +15,17 @@ export interface SaveTripVersionInput {
   plan: TripPlan;
   version?: number;
   changeType?: 'initial' | 'regenerate_day' | 'replace_item' | 'adjust';
+  sourceVersion?: number | null;
+  promptVersion?: string;
+  createdBy?: string | null;
+  requestSnapshot?: Record<string, unknown>;
+}
+
+export interface CreateTripVersionCasInput {
+  tripId: string;
+  expectedCurrentVersion: number;
+  plan: TripPlan;
+  changeType: 'initial' | 'regenerate_day' | 'replace_item' | 'adjust';
   sourceVersion?: number | null;
   promptVersion?: string;
   createdBy?: string | null;
@@ -39,6 +51,128 @@ export async function findTripVersionByTripIdAndVersion(
 
   return record ?? null;
 }
+
+export async function listTripVersionsByTripId(
+  db: DatabaseClient,
+  tripId: string
+): Promise<TripVersion[]> {
+  return await db
+    .select()
+    .from(tripVersions)
+    .where(eq(tripVersions.tripId, tripId))
+    .orderBy(tripVersions.version);
+}
+
+/**
+ * 基于 Compare-And-Set (CAS) 机制创建新版本并更新 Trip currentVersion。
+ * 1. 验证当前 Trip 的 currentVersion 与 expectedCurrentVersion 一致，否则抛出 VERSION_CONFLICT (409)。
+ * 2. 目标版本号递增（expectedCurrentVersion + 1），并将 sourceVersion 设为变更基线版本。
+ * 3. 事务原子写入 trip_versions, trip_days, trip_items，并 CAS 条件更新 trips 表。
+ * 4. 历史版本完全保持只读不可变。
+ */
+export async function createTripVersionCasTransaction(
+  db: DatabaseClient,
+  input: CreateTripVersionCasInput
+): Promise<TripVersion> {
+  const promptVersion = input.promptVersion ?? '2026-08-31.v1';
+  const now = new Date();
+
+  return await db.transaction(async (tx) => {
+    // 1. 读取并校验当前 Trip 与版本基线
+    const [trip] = await tx
+      .select()
+      .from(trips)
+      .where(and(eq(trips.id, input.tripId), sql`${trips.deletedAt} IS NULL`))
+      .limit(1);
+
+    if (!trip) {
+      throw new AppError('TRIP_NOT_FOUND', 404, 'Trip not found');
+    }
+
+    if (trip.currentVersion !== input.expectedCurrentVersion) {
+      throw new AppError(
+        'VERSION_CONFLICT',
+        409,
+        `Version conflict: trip current version is ${trip.currentVersion}, expected ${input.expectedCurrentVersion}`
+      );
+    }
+
+    const targetVersion = input.expectedCurrentVersion + 1;
+    const sourceVersion = input.sourceVersion !== undefined ? input.sourceVersion : input.expectedCurrentVersion;
+
+    // 2. 写入 trip_versions
+    const [versionRecord] = await tx
+      .insert(tripVersions)
+      .values({
+        tripId: input.tripId,
+        version: targetVersion,
+        sourceVersion: sourceVersion !== null && sourceVersion !== undefined && sourceVersion > 0 ? sourceVersion : null,
+        changeType: input.changeType,
+        requestSnapshot: input.requestSnapshot ?? {},
+        planSnapshot: input.plan as any,
+        promptVersion,
+        createdBy: input.createdBy ?? null,
+        createdAt: now
+      })
+      .returning();
+
+    // 3. 写入 trip_days 与 trip_items 快照
+    for (const day of input.plan.days) {
+      const matchingWeather = input.plan.weather?.find((w) => w.date === day.date) ?? {};
+
+      const [dayRecord] = await tx
+        .insert(tripDays)
+        .values({
+          tripVersionId: versionRecord.id,
+          dayIndex: day.dayIndex,
+          tripDate: day.date as any,
+          summary: day.summary,
+          weatherSnapshot: matchingWeather as any
+        })
+        .returning();
+
+      for (let sortOrder = 0; sortOrder < day.items.length; sortOrder++) {
+        const item = day.items[sortOrder];
+        await tx.insert(tripItems).values({
+          tripDayId: dayRecord.id,
+          sortOrder,
+          itemType: item.type,
+          poiId: parseUuidOrNull(item.poiId),
+          nameSnapshot: item.name,
+          addressSnapshot: item.address ?? null,
+          locationSnapshot: item.location ? (item.location as any) : null,
+          startTime: item.startTime,
+          endTime: item.endTime,
+          description: item.description ?? null,
+          recommendationReason: item.recommendationReason ?? null,
+          estimatedCost: item.estimatedCostCny !== undefined ? item.estimatedCostCny.toFixed(2) : null,
+          costBasis: item.costBasis ?? 'unknown',
+          businessHoursStatus: item.businessHoursStatus ?? 'unknown',
+          transportToNext: item.transportToNext ? (item.transportToNext as any) : null,
+          tips: (item.tips as any) ?? []
+        });
+      }
+    }
+
+    // 4. CAS 条件更新 trips 表
+    const updatedTrips = await tx
+      .update(trips)
+      .set({
+        currentVersion: targetVersion,
+        status: 'ready',
+        updatedAt: now
+      })
+      .where(and(eq(trips.id, input.tripId), eq(trips.currentVersion, input.expectedCurrentVersion)))
+      .returning();
+
+    if (updatedTrips.length === 0) {
+      throw new AppError('VERSION_CONFLICT', 409, 'Concurrent version update collision');
+    }
+
+    return versionRecord;
+  });
+}
+
 
 /**
  * 单事务原子保存 TripVersion, TripDays 与 TripItems，并更新 Trip 的 currentVersion 与 status 为 ready。

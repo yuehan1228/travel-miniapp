@@ -6,6 +6,8 @@ import type {
   PoiSearchInput
 } from '@travel-miniapp/schemas';
 import { AppError } from '../../errors.js';
+import { ProviderError } from '../provider-error.js';
+import { parseRetryAfterHeader, withRetry, type RetryOptions } from '../retry.js';
 import type { MapProvider } from './map-provider.js';
 import type {
   AMapGeocodeResponse,
@@ -21,6 +23,7 @@ export interface AMapProviderConfig {
   apiKey: string;
   apiHost?: string;
   timeoutMs?: number;
+  retryOptions?: RetryOptions;
 }
 
 export function parseAmapLocation(locationStr?: string): GeoPoint {
@@ -112,10 +115,6 @@ export class AMapProvider implements MapProvider {
 
     const rawData = await this.fetchJson<AMapGeocodeResponse>(url.toString());
 
-    if (rawData.status !== '1') {
-      this.handleAMapErrorCode(rawData.infocode, rawData.info);
-    }
-
     if (!rawData.geocodes || rawData.geocodes.length === 0) {
       throw new AppError('CITY_NOT_FOUND', 404, `Destination not found: ${trimmed}`);
     }
@@ -163,10 +162,6 @@ export class AMapProvider implements MapProvider {
 
     const rawData = await this.fetchJson<AMapPlaceResponse>(url.toString());
 
-    if (rawData.status !== '1') {
-      this.handleAMapErrorCode(rawData.infocode, rawData.info);
-    }
-
     if (!rawData.pois || !Array.isArray(rawData.pois)) {
       return [];
     }
@@ -186,10 +181,6 @@ export class AMapProvider implements MapProvider {
     url.searchParams.set('id', trimmedId);
 
     const rawData = await this.fetchJson<AMapPlaceResponse>(url.toString());
-
-    if (rawData.status !== '1') {
-      this.handleAMapErrorCode(rawData.infocode, rawData.info);
-    }
 
     if (!rawData.pois || !Array.isArray(rawData.pois) || rawData.pois.length === 0) {
       return null;
@@ -230,50 +221,118 @@ export class AMapProvider implements MapProvider {
   }
 
   private async fetchJson<T>(url: string): Promise<T> {
-    try {
-      const response = await fetch(url, {
-        method: 'GET',
-        headers: {
-          'Accept': 'application/json'
-        },
-        signal: AbortSignal.timeout(this.timeoutMs)
-      });
+    return withRetry(async () => {
+      let response: Response;
+
+      try {
+        response = await fetch(url, {
+          method: 'GET',
+          headers: {
+            'Accept': 'application/json'
+          },
+          signal: AbortSignal.timeout(this.timeoutMs)
+        });
+      } catch (err: unknown) {
+        if (err instanceof AppError) {
+          throw err;
+        }
+        throw new ProviderError({
+          provider: 'amap',
+          code: 'PROVIDER_ERROR',
+          statusCode: 503,
+          message: 'AMap service unavailable',
+          retryable: true,
+          cause: err
+        });
+      }
 
       if (!response.ok) {
+        const retryAfterMs = parseRetryAfterHeader(response.headers?.get('Retry-After'));
         if (response.status === 401 || response.status === 403) {
-          throw new AppError('UNAUTHORIZED', 502, 'AMap provider authentication failed');
+          throw new ProviderError({
+            provider: 'amap',
+            code: 'UNAUTHORIZED',
+            statusCode: 502,
+            message: 'AMap provider authentication failed',
+            retryable: false
+          });
         }
         if (response.status === 429) {
-          throw new AppError('PROVIDER_QUOTA_EXCEEDED', 429, 'AMap provider rate limit exceeded');
+          throw new ProviderError({
+            provider: 'amap',
+            code: 'PROVIDER_QUOTA_EXCEEDED',
+            statusCode: 429,
+            message: 'AMap provider rate limit exceeded',
+            retryable: true,
+            retryAfterMs
+          });
         }
-        throw new AppError('PROVIDER_ERROR', 503, `AMap provider HTTP error: ${response.status}`);
+        if (response.status === 400) {
+          throw new ProviderError({
+            provider: 'amap',
+            code: 'VALIDATION_ERROR',
+            statusCode: 400,
+            message: `AMap invalid parameters: ${response.status}`,
+            retryable: false
+          });
+        }
+        throw new ProviderError({
+          provider: 'amap',
+          code: 'PROVIDER_ERROR',
+          statusCode: 503,
+          message: `AMap provider HTTP error: ${response.status}`,
+          retryable: true
+        });
       }
 
-      return (await response.json()) as T;
-    } catch (err: unknown) {
-      if (err instanceof AppError) {
-        throw err;
+      const raw = (await response.json()) as T;
+      const anyData = raw as { status?: string; infocode?: string; info?: string };
+      if (anyData && anyData.status && anyData.status !== '1') {
+        this.handleAMapErrorCode(anyData.infocode || '', anyData.info || '');
       }
-      throw new AppError('PROVIDER_ERROR', 503, 'AMap service unavailable');
-    }
+      return raw;
+    }, this.config.retryOptions);
   }
 
   private handleAMapErrorCode(infocode: string, info: string): never {
     switch (infocode) {
       case '10001': // INVALID_USER_KEY
       case '10009': // USER_KEY_RECYCLED
-        throw new AppError('UNAUTHORIZED', 502, `AMap authentication failed: ${info}`);
+        throw new ProviderError({
+          provider: 'amap',
+          code: 'UNAUTHORIZED',
+          statusCode: 502,
+          message: `AMap authentication failed: ${info}`,
+          retryable: false
+        });
       case '10003': // DAILY_QUERY_OVER_LIMIT
       case '10044': // USER_DAILY_QUERY_OVER_LIMIT
       case '10045': // ACCESS_TOO_FREQUENT
-        throw new AppError('PROVIDER_QUOTA_EXCEEDED', 429, `AMap quota exceeded: ${info}`);
+        throw new ProviderError({
+          provider: 'amap',
+          code: 'PROVIDER_QUOTA_EXCEEDED',
+          statusCode: 429,
+          message: `AMap quota exceeded: ${info}`,
+          retryable: true
+        });
       case '20000': // INVALID_PARAMS
       case '20001': // MISSING_REQUIRED_PARAMS
       case '20002': // ILLEGAL_REQUEST
-        throw new AppError('VALIDATION_ERROR', 400, `AMap invalid parameters: ${info}`);
+        throw new ProviderError({
+          provider: 'amap',
+          code: 'VALIDATION_ERROR',
+          statusCode: 400,
+          message: `AMap invalid parameters: ${info}`,
+          retryable: false
+        });
       default:
-        throw new AppError('PROVIDER_ERROR', 503, `AMap provider error [${infocode}]: ${info}`);
+        throw new ProviderError({
+          provider: 'amap',
+          code: 'PROVIDER_ERROR',
+          statusCode: 503,
+          message: `AMap provider error [${infocode}]: ${info}`,
+          retryable: true
+        });
     }
   }
 }
-
