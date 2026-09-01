@@ -98,6 +98,16 @@ export async function generateAndValidateTripPlan(
       transportMode: options.mergedConstraints.transportPreference
     });
 
+    const postHydrationValidation = validateAiTripOutput(hydration.plan, validationOptions);
+    if (!postHydrationValidation.isValid) {
+      const errorDetails = postHydrationValidation.errors.map((e) => `[${e.code}] ${e.path}: ${e.message}`).join('; ');
+      throw new AppError(
+        'AI_INVALID_OUTPUT',
+        502,
+        `Hydrated trip plan failed post-hydration validation: ${errorDetails}`
+      );
+    }
+
     return {
       plan: hydration.plan,
       rawPlan: rawPlan1,
@@ -153,6 +163,16 @@ export async function generateAndValidateTripPlan(
     routeLegs: options.routeLegs,
     transportMode: options.mergedConstraints.transportPreference
   });
+
+  const postHydrationValidation2 = validateAiTripOutput(hydration.plan, validationOptions);
+  if (!postHydrationValidation2.isValid) {
+    const errorDetails = postHydrationValidation2.errors.map((e) => `[${e.code}] ${e.path}: ${e.message}`).join('; ');
+    throw new AppError(
+      'AI_INVALID_OUTPUT',
+      502,
+      `Hydrated trip plan failed post-hydration validation: ${errorDetails}`
+    );
+  }
 
   return {
     plan: hydration.plan,

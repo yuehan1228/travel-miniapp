@@ -27,3 +27,24 @@ export function createAuthHook(jwtSecret: string) {
   };
 }
 
+export function createOptionalAuthHook(jwtSecret: string) {
+  return async function optionalAuthenticate(request: FastifyRequest): Promise<void> {
+    const authHeader = request.headers.authorization;
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      return;
+    }
+
+    const token = authHeader.slice(7).trim();
+    if (!token) {
+      return;
+    }
+
+    try {
+      const payload = verifyJwt(token, jwtSecret);
+      request.user = { id: payload.sub };
+    } catch {
+      // Invalid/expired token on optional auth leaves user unauthenticated
+    }
+  };
+}
+

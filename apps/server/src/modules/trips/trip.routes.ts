@@ -2,7 +2,9 @@ import type { FastifyPluginAsync, onRequestHookHandler } from 'fastify';
 import {
   ApiSuccessSchema,
   CreateTripInputSchema,
+  GetTripDetailQuerySchema,
   ListTripsQuerySchema,
+  ShareTripResponseDataSchema,
   TripDetailSchema,
   TripIdParamsSchema,
   TripListResponseDataSchema,
@@ -11,7 +13,9 @@ import {
   TripVersionListResponseDataSchema,
   TripVersionParamsSchema,
   type CreateTripInput,
+  type GetTripDetailQuery,
   type ListTripsQuery,
+  type ShareTripResponseData,
   type TripIdParams,
   type TripVersionParams
 } from '@travel-miniapp/schemas';
@@ -22,6 +26,7 @@ export interface TripRoutesOptions {
   tripService: TripService;
   tripVersionService?: TripVersionService;
   authHook: onRequestHookHandler;
+  optionalAuthHook?: onRequestHookHandler;
 }
 
 export const tripRoutes: FastifyPluginAsync<TripRoutesOptions> = async (
@@ -29,8 +34,8 @@ export const tripRoutes: FastifyPluginAsync<TripRoutesOptions> = async (
   options
 ) => {
   const { tripService, authHook } = options;
+  const optionalAuthHook = options.optionalAuthHook ?? authHook;
   const tripVersionService = options.tripVersionService ?? new TripVersionService((tripService as any).db);
-
 
   app.post<{ Body: CreateTripInput }>(
     '/trips',
@@ -72,23 +77,58 @@ export const tripRoutes: FastifyPluginAsync<TripRoutesOptions> = async (
     }
   );
 
-  app.get<{ Params: TripIdParams }>(
+  app.get<{ Params: TripIdParams; Querystring: GetTripDetailQuery }>(
     '/trips/:id',
     {
-      onRequest: [authHook],
+      onRequest: [optionalAuthHook],
       schema: {
         params: TripIdParamsSchema,
+        querystring: GetTripDetailQuerySchema,
         response: {
           200: ApiSuccessSchema(TripDetailSchema)
         }
       }
     },
     async (req) => {
-      const trip = await tripService.getTripDetail(req.user!.id, req.params.id);
+      const trip = await tripService.getTripDetail(req.user?.id, req.params.id, req.query?.shareToken);
       return {
         data: trip,
         requestId: req.id
       };
+    }
+  );
+
+  app.post<{ Params: TripIdParams; Reply: { data: ShareTripResponseData; requestId: string } }>(
+    '/trips/:id/share',
+    {
+      onRequest: [authHook],
+      schema: {
+        params: TripIdParamsSchema,
+        response: {
+          200: ApiSuccessSchema(ShareTripResponseDataSchema)
+        }
+      }
+    },
+    async (req) => {
+      const result = await tripService.createShareToken(req.user!.id, req.params.id);
+      return {
+        data: result,
+        requestId: req.id
+      };
+    }
+  );
+
+  app.delete<{ Params: TripIdParams }>(
+    '/trips/:id/share',
+    {
+      onRequest: [authHook],
+      schema: {
+        params: TripIdParamsSchema
+      }
+    },
+    async (req, reply) => {
+      await tripService.revokeShareToken(req.user!.id, req.params.id);
+      return reply.status(204).send();
     }
   );
 

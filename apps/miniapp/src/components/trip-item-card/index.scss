@@ -1,0 +1,92 @@
+.trip-item-card-wrapper {
+  position: relative;
+
+  .trip-item-card {
+    background: #ffffff;
+    border-radius: 12px;
+    padding: 16px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+    border: 1px solid #f0f0f0;
+  }
+
+  .card-top-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 8px;
+  }
+
+  .time-badge {
+    background: #f5f5f5;
+    border-radius: 4px;
+    padding: 2px 6px;
+
+    &__text {
+      font-size: 12px;
+      color: #666666;
+      font-weight: 500;
+    }
+  }
+
+  .card-top-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .item-badge {
+    border-radius: 4px;
+    padding: 2px 6px;
+    font-size: 11px;
+
+    &--attraction { background: #e6f7ff; color: #1890ff; }
+    &--food { background: #fff7e6; color: #fa8c16; }
+    &--transport { background: #f6ffed; color: #52c41a; }
+    &--accommodation { background: #f9f0ff; color: #722ed1; }
+    &--rest { background: #f5f5f5; color: #8c8c8c; }
+  }
+
+  .item-name {
+    font-size: 16px;
+    font-weight: 600;
+    color: #262626;
+    margin-bottom: 4px;
+  }
+
+  .item-desc {
+    font-size: 13px;
+    color: #595959;
+    line-height: 1.5;
+    margin-bottom: 8px;
+  }
+
+  .item-reason {
+    font-size: 12px;
+    color: #1890ff;
+    background: #e6f7ff;
+    border-radius: 4px;
+    padding: 4px 8px;
+    margin-bottom: 8px;
+  }
+
+  .item-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    font-size: 12px;
+    color: #8c8c8c;
+  }
+
+  .transport-leg-box {
+    margin-top: 8px;
+    padding: 8px 12px;
+    background: #fafafa;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    color: #595959;
+  }
+}
+

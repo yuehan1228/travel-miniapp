@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import type {
   AdjustTripInput,
   AdjustTripResponseData,
@@ -11,6 +12,7 @@ import type {
   RegenerateDayResponseData,
   ReplaceItemInput,
   ReplaceItemResponseData,
+  ShareTripResponseData,
   TripDetail,
   TripListResponseData,
   TripSummary
@@ -25,6 +27,7 @@ import {
   findTripByIdAndUserId,
   listTripsByUserId,
   softDeleteTrip,
+  updateTripShareToken,
   type CreateTripDraftInput
 } from './trip.repository.js';
 import { findTripVersionByTripIdAndVersion } from './trip-version.repository.js';
@@ -117,14 +120,33 @@ export class TripService {
     return formatTripSummary(trip);
   }
 
-  async getTripDetail(userId: string, tripId: string): Promise<TripDetail> {
-    const trip = await findTripByIdAndUserId(this.db, tripId, userId);
+  async getTripDetail(userId?: string, tripId?: string, shareToken?: string): Promise<TripDetail> {
+    if (!tripId) {
+      throw new AppError('TRIP_NOT_FOUND', 404, 'Trip not found');
+    }
+
+    let trip: Trip | null = null;
+    let isOwner = false;
+
+    if (userId) {
+      trip = await findTripByIdAndUserId(this.db, tripId, userId);
+      if (trip) {
+        isOwner = true;
+      }
+    }
+
     if (!trip) {
       const anyTrip = await findTripById(this.db, tripId);
-      if (anyTrip) {
+      if (!anyTrip) {
+        throw new AppError('TRIP_NOT_FOUND', 404, 'Trip not found');
+      }
+
+      if (shareToken && anyTrip.shareToken && anyTrip.shareToken === shareToken) {
+        trip = anyTrip;
+        isOwner = false;
+      } else {
         throw new AppError('TRIP_FORBIDDEN', 403, 'Access denied to this trip');
       }
-      throw new AppError('TRIP_NOT_FOUND', 404, 'Trip not found');
     }
 
     let currentVersionRecord = null;
@@ -137,11 +159,55 @@ export class TripService {
     }
 
     const detail = mapTripDetail(trip, currentVersionRecord);
-    const isFav = await isFavorite(this.db, userId, tripId);
+    const isFav = userId ? await isFavorite(this.db, userId, tripId) : false;
+
     return {
       ...detail,
+      isOwner,
+      shareToken: isOwner ? (trip.shareToken ?? undefined) : undefined,
+      additionalRequirements: isOwner ? detail.additionalRequirements : null,
       isFavorite: isFav
     };
+  }
+
+  async createShareToken(userId: string, tripId: string): Promise<ShareTripResponseData> {
+    const trip = await findTripByIdAndUserId(this.db, tripId, userId);
+    if (!trip) {
+      const anyTrip = await findTripById(this.db, tripId);
+      if (anyTrip) {
+        throw new AppError('TRIP_FORBIDDEN', 403, 'Only trip owner can share trip');
+      }
+      throw new AppError('TRIP_NOT_FOUND', 404, 'Trip not found');
+    }
+
+    const shareToken = crypto.randomBytes(16).toString('hex');
+    await updateTripShareToken(this.db, tripId, shareToken);
+
+    const startMs = new Date(trip.startDate + 'T00:00:00Z').getTime();
+    const endMs = new Date(trip.endDate + 'T00:00:00Z').getTime();
+    const daysCount = Math.max(1, Math.round((endMs - startMs) / (86400 * 1000)) + 1);
+
+    const shareTitle = `「${trip.destinationName}」${daysCount}日游旅行攻略`;
+    const sharePath = `/pages/trip-detail/index?id=${encodeURIComponent(tripId)}&shareToken=${encodeURIComponent(shareToken)}`;
+
+    return {
+      shareToken,
+      shareTitle,
+      sharePath
+    };
+  }
+
+  async revokeShareToken(userId: string, tripId: string): Promise<void> {
+    const trip = await findTripByIdAndUserId(this.db, tripId, userId);
+    if (!trip) {
+      const anyTrip = await findTripById(this.db, tripId);
+      if (anyTrip) {
+        throw new AppError('TRIP_FORBIDDEN', 403, 'Only trip owner can revoke share token');
+      }
+      throw new AppError('TRIP_NOT_FOUND', 404, 'Trip not found');
+    }
+
+    await updateTripShareToken(this.db, tripId, null);
   }
 
   async listTrips(userId: string, query: ListTripsQuery = {}): Promise<TripListResponseData> {
@@ -257,7 +323,14 @@ export class TripService {
       throw new AppError('GENERATION_JOB_NOT_FOUND', 404, 'No generation job found for this trip');
     }
 
-    const retryable = job.status === 'failed' || job.status === 'succeeded';
+    const retryable = job.status === 'failed' && (
+      job.errorCode === 'PROVIDER_ERROR' ||
+      job.errorCode === 'RATE_LIMIT_EXCEEDED' ||
+      job.errorCode === 'TIMEOUT' ||
+      job.errorCode === 'AI_TIMEOUT' ||
+      job.errorCode === 'WORKFLOW_FAILED' ||
+      (job.attempts !== undefined && job.attempts < 2)
+    );
 
     return {
       jobId: job.id,

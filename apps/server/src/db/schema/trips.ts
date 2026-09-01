@@ -34,12 +34,14 @@ export const trips = pgTable('trips', {
   pace: varchar('pace', { length: 16 }).notNull(),
   transportPreference: varchar('transport_preference', { length: 32 }).notNull(),
   additionalRequirements: varchar('additional_requirements', { length: 500 }),
+  shareToken: varchar('share_token', { length: 64 }),
   status: varchar('status', { length: 20 }).notNull().default('draft'),
   currentVersion: integer('current_version').notNull().default(0),
   createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
   deletedAt: timestamp('deleted_at', { withTimezone: true, mode: 'date' })
 }, (table) => [
+  uniqueIndex('trips_share_token_idx').on(table.shareToken),
   index('trips_user_updated_idx').on(table.userId, table.updatedAt.desc()).where(sql`${table.deletedAt} IS NULL`),
   index('trips_status_updated_idx').on(table.status, table.updatedAt),
   check('trips_date_check', sql`${table.endDate} >= ${table.startDate}`),
@@ -86,6 +88,7 @@ export const tripItems = pgTable('trip_items', {
   sortOrder: smallint('sort_order').notNull(),
   itemType: varchar('item_type', { length: 32 }).notNull(),
   poiId: uuid('poi_id'),
+  providerPoiId: varchar('provider_poi_id', { length: 64 }),
   nameSnapshot: text('name_snapshot').notNull(),
   addressSnapshot: text('address_snapshot'),
   locationSnapshot: jsonb('location_snapshot'),
@@ -101,6 +104,7 @@ export const tripItems = pgTable('trip_items', {
 }, (table) => [
   uniqueIndex('trip_items_day_sort_order_idx').on(table.tripDayId, table.sortOrder),
   index('trip_items_poi_id_idx').on(table.poiId),
+  index('trip_items_provider_poi_id_idx').on(table.providerPoiId),
   check('trip_items_item_type_check', sql`${table.itemType} IN ('attraction', 'food', 'transport', 'accommodation', 'rest')`),
   check('trip_items_cost_basis_check', sql`${table.costBasis} IS NULL OR ${table.costBasis} IN ('provider', 'user_input', 'model_estimate', 'unknown')`),
   check('trip_items_business_hours_status_check', sql`${table.businessHoursStatus} IS NULL OR ${table.businessHoursStatus} IN ('verified', 'unknown', 'conflict')`),

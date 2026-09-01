@@ -188,6 +188,23 @@ export async function softDeleteTrip(
   return result.length > 0;
 }
 
+export async function updateTripShareToken(
+  db: DatabaseClient,
+  tripId: string,
+  shareToken: string | null
+): Promise<Trip | null> {
+  const [trip] = await db
+    .update(trips)
+    .set({
+      shareToken,
+      updatedAt: new Date()
+    })
+    .where(and(eq(trips.id, tripId), isNull(trips.deletedAt)))
+    .returning();
+
+  return trip ?? null;
+}
+
 export async function saveTripVersionTransaction(
   db: DatabaseClient,
   input: SaveTripVersionInput

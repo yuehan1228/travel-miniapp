@@ -6,6 +6,7 @@
     "dev": "taro build --type weapp --watch",
     "build": "taro build --type weapp",
     "typecheck": "tsc --noEmit",
+    "lint": "node ../../scripts/lint.mjs",
     "test": "node --import ./test/setup.mjs --test test/*.test.ts"
   },
   "dependencies": {

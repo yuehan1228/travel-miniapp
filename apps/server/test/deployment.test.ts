@@ -23,7 +23,7 @@ test('Database migrations: journal entries resolve to executable SQL files', () 
     migrationsFolder: path.join(SERVER_DIR, 'drizzle')
   });
 
-  assert.equal(migrations.length, 9);
+  assert.equal(migrations.length, 10);
   assert.ok(migrations.every((migration) => migration.sql.length > 0));
 });
 

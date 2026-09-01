@@ -12,6 +12,10 @@
     "build": "pnpm -r --if-present run build",
     "test": "pnpm -r --if-present run test",
     "typecheck": "pnpm -r --if-present run typecheck",
-    "lint": "pnpm -r --if-present run lint"
+    "lint": "node scripts/lint.mjs && pnpm -r --if-present run lint"
+  },
+  "overrides": {
+    "drizzle-orm": "^0.45.2",
+    "swiper": ">=12.1.2"
   }
 }

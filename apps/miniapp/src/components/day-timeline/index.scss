@@ -1,0 +1,62 @@
+.day-timeline {
+  margin-bottom: 24px;
+
+  .day-header-card {
+    background: #ffffff;
+    border-radius: 12px;
+    padding: 16px;
+    margin-bottom: 12px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+  }
+
+  .day-title-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+
+  .day-index-badge {
+    background: #1890ff;
+    border-radius: 4px;
+    padding: 2px 8px;
+
+    &__text {
+      color: #ffffff;
+      font-size: 13px;
+      font-weight: 600;
+    }
+  }
+
+  .day-date-text {
+    font-size: 14px;
+    color: #666666;
+    font-weight: 500;
+  }
+
+  .day-summary-text {
+    font-size: 14px;
+    color: #333333;
+    line-height: 1.5;
+    margin-bottom: 12px;
+  }
+
+  .timeline-items-container {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .empty-day-state {
+    padding: 24px 16px;
+    text-align: center;
+    background: #fafafa;
+    border-radius: 8px;
+
+    .empty-day-text {
+      font-size: 13px;
+      color: #999999;
+    }
+  }
+}
+

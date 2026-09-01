@@ -440,6 +440,7 @@ test('TripService.getTripDetail: returns complete planSnapshot conforming to Tri
     additionalRequirements: '想看大熊猫',
     status: 'ready' as any,
     currentVersion: 1,
+    shareToken: null,
     createdAt: new Date(),
     updatedAt: new Date(),
     deletedAt: null

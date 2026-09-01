@@ -146,6 +146,7 @@ test('runTripGenerationWorkflow: completes end-to-end flow with stubs to validat
     additionalRequirements: '想看大熊猫，不吃辣',
     status: 'draft' as any,
     currentVersion: 0,
+    shareToken: null,
     createdAt: new Date(),
     updatedAt: new Date(),
     deletedAt: null

@@ -13,6 +13,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
+    "lint": "node ../../scripts/lint.mjs",
     "test": "tsc -p tsconfig.json && node --test dist/*.test.js"
   },
   "dependencies": {

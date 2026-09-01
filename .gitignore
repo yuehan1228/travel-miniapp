@@ -11,3 +11,4 @@ coverage/
 .codex/
 .vscode/
 .taro*
+.github/

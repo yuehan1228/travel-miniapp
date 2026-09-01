@@ -64,6 +64,13 @@
       "when": 1788225759781,
       "tag": "0008_clumsy_raza",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1788235000000,
+      "tag": "0009_share_and_poi_traceability",
+      "breakpoints": true
     }
   ]
 }

@@ -6,7 +6,7 @@ import Fastify, {
 import type { ServerConfig } from './config.js';
 import type { Database } from './db/client.js';
 import { AppError } from './errors.js';
-import { createAuthHook } from './modules/auth/auth.plugin.js';
+import { createAuthHook, createOptionalAuthHook } from './modules/auth/auth.plugin.js';
 import { authRoutes } from './modules/auth/auth.routes.js';
 import { AuthService } from './modules/auth/auth.service.js';
 import { tripRoutes } from './modules/trips/trip.routes.js';
@@ -26,6 +26,8 @@ import { StubWeatherProvider, type WeatherProvider } from './providers/weather/w
 import { StubMapProvider, type MapProvider } from './providers/map/map-provider.js';
 import type { LLMProvider } from './providers/llm/index.js';
 import type { RouteProvider } from './providers/route/route-provider.js';
+import { registerRateLimitHooks } from './plugins/rate-limit.js';
+import { registerSecurityHooks } from './plugins/security.js';
 
 const healthResponseSchema = {
   type: 'object',
@@ -57,6 +59,7 @@ export type AppDependencies =
       poiService?: PoiService;
       favoriteService?: FavoriteService;
       tripVersionService?: TripVersionService;
+      workerHealthy?: () => boolean;
       config?: Partial<ServerConfig>;
     };
 
@@ -65,6 +68,10 @@ export function buildApp(
   dependencies?: AppDependencies
 ) {
   const app = Fastify(options);
+
+  const config = dependencies && !('isReady' in dependencies) ? dependencies.config : undefined;
+  registerSecurityHooks(app, config);
+  registerRateLimitHooks(app, config);
 
   app.setErrorHandler((error, request, reply) => {
     if (error instanceof AppError) {
@@ -127,6 +134,19 @@ export function buildApp(
       throw new AppError('DATABASE_UNAVAILABLE', 503, 'Database unavailable');
     }
 
+    if (dependencies && !('isReady' in dependencies)) {
+      if (dependencies.workerHealthy && !dependencies.workerHealthy()) {
+        throw new AppError('SERVICE_UNAVAILABLE', 503, 'Worker is not healthy');
+      }
+
+      if (dependencies.config?.nodeEnv === 'production') {
+        const cfg = dependencies.config;
+        if (!cfg.amapApiKey || !cfg.qweatherApiKey || !cfg.llmApiKey || !cfg.wechatAppId) {
+          throw new AppError('SERVICE_UNAVAILABLE', 503, 'Production provider configuration is incomplete');
+        }
+      }
+    }
+
     return {
       data: { status: 'ok' },
       requestId: request.id
@@ -158,6 +178,7 @@ export function buildApp(
 
     if (database && config?.jwtSecret) {
       const authHook = createAuthHook(config.jwtSecret);
+      const optionalAuthHook = createOptionalAuthHook(config.jwtSecret);
 
       if (wechatProvider) {
         const authService = new AuthService(database.db, wechatProvider, {
@@ -170,7 +191,13 @@ export function buildApp(
 
       const tripService = new TripService(database.db);
       const finalTripVersionService = tripVersionService ?? new TripVersionService(database.db);
-      app.register(tripRoutes, { prefix: '/api/v1', tripService, tripVersionService: finalTripVersionService, authHook });
+      app.register(tripRoutes, {
+        prefix: '/api/v1',
+        tripService,
+        tripVersionService: finalTripVersionService,
+        authHook,
+        optionalAuthHook
+      });
 
       const finalWeatherService = weatherService ?? (() => {
         const weatherProviderInstance = weatherProvider ?? new StubWeatherProvider();
