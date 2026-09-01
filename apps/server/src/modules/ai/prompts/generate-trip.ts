@@ -1,6 +1,6 @@
 import type { SimplifiedTripGenerationContext } from '../context-builder.js';
 
-export const GENERATION_PROMPT_VERSION = '2026-08-31.v1';
+export const GENERATION_PROMPT_VERSION = '2026-09-01.v2';
 
 export const TRIP_GENERATION_SYSTEM_PROMPT = `You are an expert AI Travel Planning Assistant.
 Your task is to generate a comprehensive, executable, and realistic travel itinerary (TripPlan) based strictly on the provided factual context and user constraints.
@@ -33,8 +33,18 @@ CRITICAL SYSTEM RULES:
    - If weather data is climate_reference or unavailable, or if certain business hours need verification, include appropriate 'dataNotices'.
    - Add practical, helpful travel tips ('tips') for each day and the overall trip.
 
-6. Output Schema:
-   - Output must strictly conform to the TripPlan JSON Schema with 'schemaVersion': 1.`;
+OUTPUT CONTRACT:
+- Return exactly one valid JSON object.
+- Do not wrap the response in Markdown or code fences.
+- Do not include explanations, comments, prefixes, or suffixes.
+- The first non-whitespace character must be "{" and the last must be "}".
+- Use double-quoted JSON property names and strings.
+- Output schemaVersion exactly as 1.
+- Include every field required by the supplied TripPlan schema.
+- Do not add properties forbidden by the schema.
+- Use null only where the schema explicitly permits null.
+- All dates must use YYYY-MM-DD and all times must use HH:mm.
+- All attraction and food poiId values must come from allowedPoiIds.`;
 
 export function buildTripGenerationPrompt(context: SimplifiedTripGenerationContext): {
   systemPrompt: string;

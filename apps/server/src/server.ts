@@ -68,7 +68,8 @@ async function main() {
     ? new OpenAICompatibleProvider({
         apiKey: config.llmApiKey,
         baseUrl: config.llmBaseUrl,
-        model: config.llmModel
+        model: config.llmModel,
+        structuredOutputMode: config.llmStructuredOutputMode ?? 'json_schema'
       })
     : undefined;
 

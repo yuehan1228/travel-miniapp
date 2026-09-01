@@ -1,3 +1,5 @@
+export type LLMStructuredOutputMode = 'json_schema' | 'json_object';
+
 export interface ServerConfig {
   host: string;
   port: number;
@@ -14,6 +16,7 @@ export interface ServerConfig {
   llmApiKey?: string;
   llmBaseUrl?: string;
   llmModel?: string;
+  llmStructuredOutputMode?: LLMStructuredOutputMode;
   rateLimitLoginMax?: number;
   rateLimitGenerateMax?: number;
   rateLimitPoiMax?: number;
@@ -81,6 +84,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     }
   }
 
+  const rawStructuredOutputMode = env.LLM_STRUCTURED_OUTPUT_MODE ?? 'json_schema';
+  if (rawStructuredOutputMode !== 'json_schema' && rawStructuredOutputMode !== 'json_object') {
+    throw new Error('LLM_STRUCTURED_OUTPUT_MODE must be either "json_schema" or "json_object"');
+  }
+  const llmStructuredOutputMode = rawStructuredOutputMode as LLMStructuredOutputMode;
+
   return {
     host,
     port,
@@ -97,6 +106,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     llmApiKey: env.LLM_API_KEY || env.OPENAI_API_KEY,
     llmBaseUrl: env.LLM_BASE_URL || env.OPENAI_BASE_URL,
     llmModel: env.LLM_MODEL || env.OPENAI_MODEL,
+    llmStructuredOutputMode,
     rateLimitLoginMax: env.RATE_LIMIT_LOGIN_MAX ? Number(env.RATE_LIMIT_LOGIN_MAX) : undefined,
     rateLimitGenerateMax: env.RATE_LIMIT_GENERATE_MAX ? Number(env.RATE_LIMIT_GENERATE_MAX) : undefined,
     rateLimitPoiMax: env.RATE_LIMIT_POI_MAX ? Number(env.RATE_LIMIT_POI_MAX) : undefined,

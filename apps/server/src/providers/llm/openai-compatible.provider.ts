@@ -8,7 +8,7 @@ import type {
   LLMStructuredOutput,
   LLMUsage
 } from './llm-provider.js';
-import type { LLMProviderConfig } from './llm.config.js';
+import type { LLMProviderConfig, LLMStructuredOutputMode } from './llm.config.js';
 
 interface OpenAIResponseChoice {
   index: number;
@@ -28,6 +28,94 @@ interface OpenAICompletionResponse {
     prompt_tokens?: number;
     completion_tokens?: number;
     total_tokens?: number;
+  };
+}
+
+interface SanitizedErrorDetail {
+  code?: string;
+  message: string;
+  param?: string;
+  type?: string;
+  isFormatError: boolean;
+}
+
+function extractSanitizedErrorDetail(rawText: string, status: number): SanitizedErrorDetail {
+  let code: string | undefined;
+  let message: string | undefined;
+  let param: string | undefined;
+  let type: string | undefined;
+
+  try {
+    const parsed = JSON.parse(rawText);
+    const errObj = parsed?.error || parsed;
+    if (errObj && typeof errObj === 'object') {
+      if (typeof errObj.code === 'string' || typeof errObj.code === 'number') {
+        code = String(errObj.code);
+      }
+      if (typeof errObj.message === 'string') {
+        message = errObj.message;
+      }
+      if (typeof errObj.param === 'string') {
+        param = errObj.param;
+      }
+      if (typeof errObj.type === 'string') {
+        type = errObj.type;
+      }
+    }
+  } catch {
+    if (rawText && rawText.trim()) {
+      message = rawText.trim();
+    }
+  }
+
+  let cleanMsg = (message || '').replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer ***');
+  cleanMsg = cleanMsg.replace(/(api[-_]?key|key|secret|password|token)\s*[:=]\s*([A-Za-z0-9._-]+)/gi, '$1=***');
+
+  const combined = `${code || ''} ${cleanMsg} ${param || ''} ${type || ''}`.toLowerCase();
+  const formatKeywords = [
+    'response_format',
+    'json_schema',
+    'structured output',
+    'unsupported',
+    'unknown parameter',
+    'unrecognized parameter',
+    'invalid parameter'
+  ];
+
+  const nonFormatKeywords = [
+    'context length',
+    'context_length',
+    'maximum context',
+    'invalid model',
+    'model not found',
+    'billing',
+    'quota',
+    'insufficient_quota'
+  ];
+
+  const hasFormatKeyword = formatKeywords.some((k) => combined.includes(k));
+  const hasNonFormatKeyword = nonFormatKeywords.some((k) => combined.includes(k));
+  const isFormatError = status === 400 && hasFormatKeyword && !hasNonFormatKeyword;
+
+  let finalDetail = '';
+  if (param && cleanMsg) {
+    finalDetail = `LLM provider rejected parameter "${param}": ${cleanMsg}`;
+  } else if (cleanMsg) {
+    finalDetail = `LLM provider error [${code || status}]: ${cleanMsg}`;
+  } else {
+    finalDetail = `Invalid request parameter for LLM provider (${status})`;
+  }
+
+  if (finalDetail.length > 300) {
+    finalDetail = finalDetail.slice(0, 297) + '...';
+  }
+
+  return {
+    code,
+    message: finalDetail,
+    param,
+    type,
+    isFormatError
   };
 }
 
@@ -53,106 +141,133 @@ export class OpenAICompatibleProvider implements LLMProvider {
       input.schemaName ||
       (input.operation ? `${input.operation.replace(/[^a-zA-Z0-9_]/g, '_')}_response` : 'structured_output');
 
-    const requestBody: Record<string, unknown> = {
-      model,
-      messages: [
-        { role: 'system', content: input.systemPrompt },
-        { role: 'user', content: input.userPrompt }
-      ],
-      temperature: input.temperature ?? 0.2
-    };
+    const configuredMode: LLMStructuredOutputMode =
+      this.config.structuredOutputMode ??
+      (this.config.enableJsonSchema !== false ? 'json_schema' : 'json_object');
 
-    if (this.config.enableJsonSchema !== false) {
-      requestBody.response_format = {
-        type: 'json_schema',
-        json_schema: {
-          name: schemaName,
-          strict: true,
-          schema: input.schema
-        }
+    const executeRequest = async (mode: LLMStructuredOutputMode): Promise<OpenAICompletionResponse> => {
+      const requestBody: Record<string, unknown> = {
+        model,
+        messages: [
+          { role: 'system', content: input.systemPrompt },
+          { role: 'user', content: input.userPrompt }
+        ],
+        temperature: input.temperature ?? 0.2
       };
-    } else {
-      requestBody.response_format = { type: 'json_object' };
-    }
 
-    const rawData = await withRetry(async () => {
-      let response: Response;
+      if (mode === 'json_schema') {
+        requestBody.response_format = {
+          type: 'json_schema',
+          json_schema: {
+            name: schemaName,
+            strict: true,
+            schema: input.schema
+          }
+        };
+      } else {
+        requestBody.response_format = { type: 'json_object' };
+      }
 
-      try {
-        response = await fetch(url, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${this.config.apiKey}`
-          },
-          body: JSON.stringify(requestBody),
-          signal: AbortSignal.timeout(this.config.timeoutMs ?? 30_000)
-        });
-      } catch (err: unknown) {
-        if (err instanceof AppError) {
-          throw err;
-        }
-        if (err instanceof Error && err.name === 'TimeoutError') {
+      return withRetry(async () => {
+        let response: Response;
+
+        try {
+          response = await fetch(url, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${this.config.apiKey}`
+            },
+            body: JSON.stringify(requestBody),
+            signal: AbortSignal.timeout(this.config.timeoutMs ?? 30_000)
+          });
+        } catch (err: unknown) {
+          if (err instanceof AppError) {
+            throw err;
+          }
+          if (err instanceof Error && err.name === 'TimeoutError') {
+            throw new ProviderError({
+              provider: 'openai_compatible',
+              code: 'AI_UNAVAILABLE',
+              statusCode: 503,
+              message: 'LLM provider request timed out',
+              retryable: true,
+              cause: err
+            });
+          }
           throw new ProviderError({
             provider: 'openai_compatible',
             code: 'AI_UNAVAILABLE',
             statusCode: 503,
-            message: 'LLM provider request timed out',
+            message: 'LLM provider service unavailable',
             retryable: true,
             cause: err
           });
         }
-        throw new ProviderError({
-          provider: 'openai_compatible',
-          code: 'AI_UNAVAILABLE',
-          statusCode: 503,
-          message: 'LLM provider service unavailable',
-          retryable: true,
-          cause: err
-        });
-      }
 
-      if (!response.ok) {
-        const retryAfterMs = parseRetryAfterHeader(response.headers?.get('Retry-After'));
-        if (response.status === 401 || response.status === 403) {
-          throw new ProviderError({
-            provider: 'openai_compatible',
-            code: 'UNAUTHORIZED',
-            statusCode: 502,
-            message: 'LLM provider authentication failed',
-            retryable: false
-          });
-        }
-        if (response.status === 429) {
-          throw new ProviderError({
-            provider: 'openai_compatible',
-            code: 'PROVIDER_QUOTA_EXCEEDED',
-            statusCode: 429,
-            message: 'LLM provider quota exceeded or rate limited',
-            retryable: true,
-            retryAfterMs
-          });
-        }
-        if (response.status === 400) {
+        if (!response.ok) {
+          const retryAfterMs = parseRetryAfterHeader(response.headers?.get('Retry-After'));
+          if (response.status === 401 || response.status === 403) {
+            throw new ProviderError({
+              provider: 'openai_compatible',
+              code: 'UNAUTHORIZED',
+              statusCode: 502,
+              message: 'LLM provider authentication failed',
+              retryable: false
+            });
+          }
+          if (response.status === 429) {
+            throw new ProviderError({
+              provider: 'openai_compatible',
+              code: 'PROVIDER_QUOTA_EXCEEDED',
+              statusCode: 429,
+              message: 'LLM provider quota exceeded or rate limited',
+              retryable: true,
+              retryAfterMs
+            });
+          }
+          if (response.status >= 500) {
+            throw new ProviderError({
+              provider: 'openai_compatible',
+              code: 'AI_UNAVAILABLE',
+              statusCode: 503,
+              message: `LLM provider HTTP error: ${response.status}`,
+              retryable: true
+            });
+          }
+
+          const rawText = await response.text().catch(() => '');
+          const detail = extractSanitizedErrorDetail(rawText, response.status);
           throw new ProviderError({
             provider: 'openai_compatible',
             code: 'VALIDATION_ERROR',
             statusCode: 400,
-            message: 'Invalid request parameter for LLM provider',
-            retryable: false
+            message: detail.message,
+            retryable: false,
+            cause: { isFormatError: detail.isFormatError, detail, rawText }
           });
         }
-        throw new ProviderError({
-          provider: 'openai_compatible',
-          code: 'AI_UNAVAILABLE',
-          statusCode: 503,
-          message: `LLM provider HTTP error: ${response.status}`,
-          retryable: true
-        });
-      }
 
-      return (await response.json()) as OpenAICompletionResponse;
-    }, this.config.retryOptions);
+        return (await response.json()) as OpenAICompletionResponse;
+      }, this.config.retryOptions);
+    };
+
+    let rawData: OpenAICompletionResponse;
+    try {
+      rawData = await executeRequest(configuredMode);
+    } catch (err: unknown) {
+      if (
+        configuredMode === 'json_schema' &&
+        err instanceof ProviderError &&
+        err.code === 'VALIDATION_ERROR' &&
+        (err.cause as any)?.isFormatError
+      ) {
+        // Controlled 1-time fallback to json_object mode
+        rawData = await executeRequest('json_object');
+      } else {
+        throw err;
+      }
+    }
 
     if (!rawData.choices || !Array.isArray(rawData.choices) || rawData.choices.length === 0) {
       throw new ProviderError({
@@ -175,7 +290,7 @@ export class OpenAICompatibleProvider implements LLMProvider {
       });
     }
 
-    const content = choice.message?.content?.trim();
+    let content = choice.message?.content?.trim();
     if (!content) {
       throw new ProviderError({
         provider: 'openai_compatible',
@@ -184,6 +299,10 @@ export class OpenAICompatibleProvider implements LLMProvider {
         message: 'LLM provider returned empty response content',
         retryable: false
       });
+    }
+
+    if (content.startsWith('```')) {
+      content = content.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
     }
 
     let parsedData: unknown;

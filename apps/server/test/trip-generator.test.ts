@@ -278,7 +278,7 @@ test('generateTripPlan: invokes LLM provider and returns complete execution tele
   assert.deepEqual(result.unknownPoiIds, ['UNKNOWN_POI_999']);
   assert.ok(result.usage.totalTokens > 0);
   assert.ok(result.latencyMs >= 0);
-  assert.ok(result.promptVersion.includes('2026-08-31'));
+  assert.ok(result.promptVersion.startsWith('2026-'));
 });
 
 test('hydrateTripPlanFacts: adds climate reference data notice when climate normals are used', () => {
