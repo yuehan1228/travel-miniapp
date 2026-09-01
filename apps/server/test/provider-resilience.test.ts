@@ -63,6 +63,17 @@ test('ProviderError & isRetryableError: accurate classification of retryable vs 
   assert.equal(err503.retryable, true);
   assert.equal(isRetryableError(err503), true);
 
+  const timeoutErr = new ProviderError({
+    provider: 'openai_compatible',
+    code: 'AI_TIMEOUT',
+    statusCode: 503,
+    message: 'LLM provider request timed out',
+    retryable: true
+  });
+  assert.equal(timeoutErr.retryable, true);
+  assert.equal(isRetryableError(timeoutErr), true);
+  assert.equal(isRetryableProviderError(timeoutErr), true);
+
   // Non-retryable: 401/403 Auth, 400 Validation, 404 Not Found, 502 Auth mapping
   const authErr = new ProviderError({
     provider: 'amap',

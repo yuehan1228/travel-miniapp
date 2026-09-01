@@ -4,6 +4,8 @@ import { buildApp } from '../src/app.js';
 import { signJwt } from '../src/modules/auth/jwt.js';
 import type { Database } from '../src/db/client.js';
 import { JobRepository } from '../src/worker/job.repository.js';
+import { GenerationWorker } from '../src/worker/worker.js';
+import { TripService } from '../src/modules/trips/trip.service.js';
 import { AppError } from '../src/errors.js';
 import type { GenerationJob } from '../src/db/schema.js';
 
@@ -112,6 +114,23 @@ function createMockDb() {
           const isTrips = table?.destinationName !== undefined || table?._?.name === 'trips';
           const values = extractValuesFromCondition(condition);
           return {
+            then: (resolve: any) => {
+              const now = new Date();
+              const lockTimeoutMs = 120 * 1000;
+              const maxAttempts = 2;
+              const result: any[] = [];
+              for (const job of jobStore.values()) {
+                if (
+                  job.status === 'running' &&
+                  job.lockedAt &&
+                  now.getTime() - new Date(job.lockedAt).getTime() > lockTimeoutMs &&
+                  job.attempts >= maxAttempts
+                ) {
+                  result.push(job);
+                }
+              }
+              resolve(result);
+            },
             limit: async (lim: number) => {
               if (isTrips) {
                 for (const trip of tripStore.values()) {
@@ -172,13 +191,16 @@ function createMockDb() {
             } else {
               for (const [id, job] of jobStore.entries()) {
                 if (values.includes(id)) {
+                  if (values.includes('running') && job.status !== 'running') {
+                    continue;
+                  }
                   const updated = { ...job, ...val, id };
                   jobStore.set(id, updated);
                   return [updated];
                 }
               }
             }
-            return [{ id: 'updated', ...val }];
+            return [];
           }
         })
       })
@@ -436,4 +458,253 @@ test('JobRepository: recovers crashed/stale running jobs within maxAttempts', as
   assert.equal(claimed?.id, 'job-stale-1');
   assert.equal(claimed?.status, 'running');
   assert.equal(claimed?.attempts, 2);
+});
+
+test('JobRepository: touchLock updates lockedAt for running jobs and rejects non-running or missing jobs', async () => {
+  const { mockDb, jobStore } = createMockDb();
+  const repo = new JobRepository(mockDb);
+
+  const oldTime = new Date(Date.now() - 60000);
+  jobStore.set('job-running', {
+    id: 'job-running',
+    tripId: 'trip-1',
+    status: 'running',
+    lockedAt: oldTime,
+    updatedAt: oldTime
+  });
+
+  jobStore.set('job-queued', {
+    id: 'job-queued',
+    tripId: 'trip-2',
+    status: 'queued',
+    lockedAt: null,
+    updatedAt: oldTime
+  });
+
+  // 1. Running job -> touched successfully
+  const touchedRunning = await repo.touchLock('job-running');
+  assert.equal(touchedRunning, true);
+  const updatedJob = jobStore.get('job-running');
+  assert.ok(new Date(updatedJob.lockedAt).getTime() > oldTime.getTime());
+
+  // 2. Queued job -> cannot be touched
+  const touchedQueued = await repo.touchLock('job-queued');
+  assert.equal(touchedQueued, false);
+
+  // 3. Non-existent job -> false
+  const touchedMissing = await repo.touchLock('job-non-existent');
+  assert.equal(touchedMissing, false);
+});
+
+test('JobRepository: recoverStaleJobs does not recover active jobs with recent heartbeat', async () => {
+  const { mockDb, jobStore } = createMockDb();
+  const repo = new JobRepository(mockDb);
+
+  // Job created 5 minutes ago, but heartbeat updated lockedAt 10 seconds ago
+  jobStore.set('job-heartbeat-active', {
+    id: 'job-heartbeat-active',
+    tripId: 'trip-1',
+    status: 'running',
+    attempts: 2,
+    lockedAt: new Date(Date.now() - 10000), // 10s ago (< 120s timeout)
+    createdAt: new Date(Date.now() - 300000),
+    updatedAt: new Date(Date.now() - 10000)
+  });
+
+  const recoveredCount = await repo.recoverStaleJobs(120, 2);
+  assert.equal(recoveredCount, 0, 'Active heartbeat job must NOT be recovered');
+});
+
+test('TripService: getGenerationStatus returns retryable=true for AI_TIMEOUT and retryable=false for VALIDATION_ERROR', async () => {
+  const { mockDb, tripStore, jobStore } = createMockDb();
+  const tripService = new TripService(mockDb);
+
+  tripStore.set('trip-1', {
+    id: 'trip-1',
+    userId: 'user-1',
+    status: 'failed',
+    createdAt: new Date(),
+    updatedAt: new Date()
+  });
+
+  // 1. AI_TIMEOUT -> retryable = true
+  jobStore.set('job-1', {
+    id: 'job-1',
+    tripId: 'trip-1',
+    requestedBy: 'user-1',
+    status: 'failed',
+    stage: 'generating_plan',
+    progress: 85,
+    attempts: 1,
+    errorCode: 'AI_TIMEOUT',
+    errorMessage: 'LLM provider request timed out',
+    createdAt: new Date(),
+    updatedAt: new Date()
+  });
+
+  const status1 = await tripService.getGenerationStatus('user-1', 'trip-1', new JobRepository(mockDb));
+  assert.equal(status1.errorCode, 'AI_TIMEOUT');
+  assert.notEqual(status1.errorCode, '23');
+  assert.equal(status1.retryable, true);
+
+  // 2. VALIDATION_ERROR -> retryable = false
+  jobStore.set('job-1', {
+    id: 'job-1',
+    tripId: 'trip-1',
+    requestedBy: 'user-1',
+    status: 'failed',
+    stage: 'validating_saving',
+    progress: 95,
+    attempts: 1,
+    errorCode: 'VALIDATION_ERROR',
+    errorMessage: 'Schema validation error',
+    createdAt: new Date(),
+    updatedAt: new Date()
+  });
+
+  const status2 = await tripService.getGenerationStatus('user-1', 'trip-1', new JobRepository(mockDb));
+  assert.equal(status2.errorCode, 'VALIDATION_ERROR');
+  assert.equal(status2.retryable, false);
+});
+
+test('GenerationWorker: maintains lock heartbeat during processJob and cleans up timer on completion or error', async () => {
+  const { mockDb, tripStore, jobStore } = createMockDb();
+  const repo = new JobRepository(mockDb);
+
+  let touchLockCallCount = 0;
+  repo.touchLock = async (jobId: string) => {
+    touchLockCallCount++;
+    return true;
+  };
+
+  const initialJob: GenerationJob = {
+    id: 'job-worker-1',
+    tripId: 'trip-1',
+    requestedBy: 'user-1',
+    jobType: 'generate',
+    payload: {},
+    status: 'running',
+    stage: 'parsing_requirements',
+    progress: 15,
+    attempts: 1,
+    availableAt: new Date(),
+    lockedAt: new Date(),
+    startedAt: new Date(),
+    finishedAt: null,
+    errorCode: null,
+    errorMessage: null,
+    createdAt: new Date(),
+    updatedAt: new Date()
+  };
+  jobStore.set('job-worker-1', initialJob);
+
+  tripStore.set('trip-1', {
+    id: 'trip-1',
+    userId: 'user-1',
+    destinationName: '成都市',
+    startDate: '2026-09-01',
+    endDate: '2026-09-01',
+    peopleCount: 2,
+    preferences: ['culture'],
+    pace: 'normal',
+    transportPreference: 'taxi',
+    status: 'draft',
+    currentVersion: 0,
+    createdAt: new Date(),
+    updatedAt: new Date()
+  });
+
+  const mockDeps: any = {
+    db: mockDb,
+    jobRepo: repo,
+    llmProvider: {
+      generateStructured: async () => ({
+        data: {
+          schemaVersion: 1,
+          destination: { name: '成都市', adcode: '510100', cityCode: '028', location: { latitude: 30.65, longitude: 104.06 } },
+          startDate: '2026-09-01',
+          endDate: '2026-09-01',
+          peopleCount: 2,
+          preferences: ['culture'],
+          pace: 'normal',
+          weather: [],
+          accommodation: [],
+          days: [],
+          budget: { totalEstimatedCny: 100, currency: 'CNY', perPersonEstimatedCny: 50, categories: [], notes: [] },
+          transportation: [],
+          tips: [],
+          dataNotices: []
+        },
+        rawText: '{}',
+        usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
+        latencyMs: 1,
+        model: 'm'
+      })
+    },
+    mapProvider: {
+      normalizeDestination: async () => ({
+        name: '成都市',
+        adcode: '510100',
+        cityCode: '028',
+        location: { latitude: 30.65, longitude: 104.06 }
+      }),
+      searchPois: async () => []
+    },
+    weatherService: {
+      getWeather: async () => []
+    }
+  };
+
+  const worker = new GenerationWorker(mockDeps);
+
+  const origSetInterval = globalThis.setInterval;
+  const origClearInterval = globalThis.clearInterval;
+  let intervalCleared = false;
+  let intervalCallback: (() => Promise<void>) | null = null;
+
+  (globalThis as any).setInterval = (cb: any, ms: number) => {
+    intervalCallback = cb;
+    return {
+      unref: () => {}
+    };
+  };
+  (globalThis as any).clearInterval = () => {
+    intervalCleared = true;
+  };
+
+  try {
+    // 1. Successful execution
+    const jobPromise = worker.processJob(initialJob).catch(() => {});
+    if (intervalCallback) {
+      await (intervalCallback as any)();
+    }
+    await jobPromise;
+
+    assert.ok(touchLockCallCount >= 1, 'touchLock must be called at least once during processJob');
+    assert.equal(intervalCleared, true, 'Heartbeat timer must be cleared on job completion');
+
+    // 2. Errored execution
+    touchLockCallCount = 0;
+    intervalCleared = false;
+    intervalCallback = null;
+
+    const failingWorker = new GenerationWorker({
+      ...mockDeps,
+      llmProvider: {
+        generateStructured: async () => {
+          throw new Error('Failure during plan generation');
+        }
+      }
+    });
+
+    await assert.rejects(
+      async () => failingWorker.processJob(initialJob),
+      /Failure during plan generation/
+    );
+
+    assert.equal(intervalCleared, true, 'Heartbeat timer must be cleared even when job fails');
+  } finally {
+    globalThis.setInterval = origSetInterval;
+    globalThis.clearInterval = origClearInterval;
+  }
 });

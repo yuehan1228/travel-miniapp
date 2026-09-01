@@ -119,6 +119,40 @@ function extractSanitizedErrorDetail(rawText: string, status: number): Sanitized
   };
 }
 
+export function isTimeoutLikeError(error: unknown): boolean {
+  if (!error) return false;
+
+  const check = (err: any): boolean => {
+    if (!err || typeof err !== 'object') return false;
+
+    const name = typeof err.name === 'string' ? err.name : '';
+    const code = err.code;
+    const message = typeof err.message === 'string' ? err.message : '';
+
+    if (name === 'TimeoutError') return true;
+    if (code === 23 || code === '23' || code === 'ABORT_ERR' || code === 'ETIMEDOUT' || code === 'ESOCKETTIMEDOUT') {
+      return true;
+    }
+    if (name === 'AbortError') {
+      if (code === 23 || code === '23' || /timeout|timed\s*out|aborted due to timeout/i.test(message)) {
+        return true;
+      }
+      return true;
+    }
+    if (/aborted due to timeout|timed\s*out|timeout/i.test(message)) {
+      return true;
+    }
+
+    if (err.cause && typeof err.cause === 'object') {
+      return check(err.cause);
+    }
+
+    return false;
+  };
+
+  return check(error);
+}
+
 export class OpenAICompatibleProvider implements LLMProvider {
   constructor(private readonly config: LLMProviderConfig) {
     if (!config.apiKey) {
@@ -152,8 +186,13 @@ export class OpenAICompatibleProvider implements LLMProvider {
           { role: 'system', content: input.systemPrompt },
           { role: 'user', content: input.userPrompt }
         ],
-        temperature: input.temperature ?? 0.2
+        temperature: input.temperature ?? 0.2,
+        max_tokens: this.config.maxTokens ?? 8192
       };
+
+      if (this.config.thinkingMode) {
+        requestBody.thinking = { type: this.config.thinkingMode };
+      }
 
       if (mode === 'json_schema') {
         requestBody.response_format = {
@@ -168,88 +207,112 @@ export class OpenAICompatibleProvider implements LLMProvider {
         requestBody.response_format = { type: 'json_object' };
       }
 
-      return withRetry(async () => {
-        let response: Response;
+      return withRetry(
+        async () => {
+          let response: Response;
+          let rawText: string;
 
-        try {
-          response = await fetch(url, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Authorization': `Bearer ${this.config.apiKey}`
-            },
-            body: JSON.stringify(requestBody),
-            signal: AbortSignal.timeout(this.config.timeoutMs ?? 30_000)
-          });
-        } catch (err: unknown) {
-          if (err instanceof AppError) {
-            throw err;
-          }
-          if (err instanceof Error && err.name === 'TimeoutError') {
+          try {
+            response = await fetch(url, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${this.config.apiKey}`
+              },
+              body: JSON.stringify(requestBody),
+              signal: AbortSignal.timeout(this.config.timeoutMs ?? 180_000)
+            });
+
+            rawText =
+              typeof response.text === 'function'
+                ? await response.text()
+                : typeof (response as any).json === 'function'
+                  ? JSON.stringify(await (response as any).json())
+                  : '';
+          } catch (err: unknown) {
+            if (err instanceof AppError) {
+              throw err;
+            }
+            if (isTimeoutLikeError(err)) {
+              throw new ProviderError({
+                provider: 'openai_compatible',
+                code: 'AI_TIMEOUT',
+                statusCode: 503,
+                message: 'LLM provider request timed out',
+                retryable: true,
+                cause: err
+              });
+            }
             throw new ProviderError({
               provider: 'openai_compatible',
               code: 'AI_UNAVAILABLE',
               statusCode: 503,
-              message: 'LLM provider request timed out',
+              message: 'LLM provider service unavailable',
               retryable: true,
               cause: err
             });
           }
-          throw new ProviderError({
-            provider: 'openai_compatible',
-            code: 'AI_UNAVAILABLE',
-            statusCode: 503,
-            message: 'LLM provider service unavailable',
-            retryable: true,
-            cause: err
-          });
-        }
 
-        if (!response.ok) {
-          const retryAfterMs = parseRetryAfterHeader(response.headers?.get('Retry-After'));
-          if (response.status === 401 || response.status === 403) {
+          if (!response.ok) {
+            const retryAfterMs = parseRetryAfterHeader(response.headers?.get('Retry-After'));
+            if (response.status === 401 || response.status === 403) {
+              throw new ProviderError({
+                provider: 'openai_compatible',
+                code: 'UNAUTHORIZED',
+                statusCode: 502,
+                message: 'LLM provider authentication failed',
+                retryable: false
+              });
+            }
+            if (response.status === 429) {
+              throw new ProviderError({
+                provider: 'openai_compatible',
+                code: 'PROVIDER_QUOTA_EXCEEDED',
+                statusCode: 429,
+                message: 'LLM provider quota exceeded or rate limited',
+                retryable: true,
+                retryAfterMs
+              });
+            }
+            if (response.status >= 500) {
+              throw new ProviderError({
+                provider: 'openai_compatible',
+                code: 'AI_UNAVAILABLE',
+                statusCode: 503,
+                message: `LLM provider HTTP error: ${response.status}`,
+                retryable: true
+              });
+            }
+
+            const detail = extractSanitizedErrorDetail(rawText, response.status);
             throw new ProviderError({
               provider: 'openai_compatible',
-              code: 'UNAUTHORIZED',
+              code: 'VALIDATION_ERROR',
+              statusCode: 400,
+              message: detail.message,
+              retryable: false,
+              cause: { isFormatError: detail.isFormatError, detail, rawText }
+            });
+          }
+
+          try {
+            return JSON.parse(rawText) as OpenAICompletionResponse;
+          } catch (parseErr: unknown) {
+            throw new ProviderError({
+              provider: 'openai_compatible',
+              code: 'AI_INVALID_OUTPUT',
               statusCode: 502,
-              message: 'LLM provider authentication failed',
-              retryable: false
+              message: 'Invalid JSON response from LLM provider',
+              retryable: false,
+              cause: parseErr
             });
           }
-          if (response.status === 429) {
-            throw new ProviderError({
-              provider: 'openai_compatible',
-              code: 'PROVIDER_QUOTA_EXCEEDED',
-              statusCode: 429,
-              message: 'LLM provider quota exceeded or rate limited',
-              retryable: true,
-              retryAfterMs
-            });
-          }
-          if (response.status >= 500) {
-            throw new ProviderError({
-              provider: 'openai_compatible',
-              code: 'AI_UNAVAILABLE',
-              statusCode: 503,
-              message: `LLM provider HTTP error: ${response.status}`,
-              retryable: true
-            });
-          }
-
-          const rawText = await response.text().catch(() => '');
-          const detail = extractSanitizedErrorDetail(rawText, response.status);
-          throw new ProviderError({
-            provider: 'openai_compatible',
-            code: 'VALIDATION_ERROR',
-            statusCode: 400,
-            message: detail.message,
-            retryable: false,
-            cause: { isFormatError: detail.isFormatError, detail, rawText }
-          });
+        },
+        {
+          ...this.config.retryOptions,
+          maxRetries: this.config.maxRetries ?? this.config.retryOptions?.maxRetries ?? 1
         }
-
-        return (await response.json()) as OpenAICompletionResponse;
-      }, this.config.retryOptions);
+      );
     };
 
     let rawData: OpenAICompletionResponse;

@@ -7,6 +7,9 @@ export interface LLMProviderConfig {
   baseUrl?: string;
   model?: string;
   timeoutMs?: number;
+  maxRetries?: number;
+  maxTokens?: number;
+  thinkingMode?: 'enabled' | 'disabled';
   operationModels?: Record<string, string>;
   structuredOutputMode?: LLMStructuredOutputMode;
   enableJsonSchema?: boolean;

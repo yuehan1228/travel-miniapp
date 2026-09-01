@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Type } from '@travel-miniapp/schemas';
-import { OpenAICompatibleProvider } from '../src/providers/llm/openai-compatible.provider.js';
+import {
+  OpenAICompatibleProvider,
+  isTimeoutLikeError
+} from '../src/providers/llm/openai-compatible.provider.js';
 import { loadConfig } from '../src/config.js';
 import {
   GENERATION_PROMPT_VERSION,
@@ -16,7 +19,7 @@ test('OpenAICompatibleProvider: requires apiKey in constructor', () => {
   );
 });
 
-test('LLM config: rejects invalid LLM_STRUCTURED_OUTPUT_MODE and accepts json_schema / json_object', () => {
+test('LLM config: rejects invalid LLM runtime options and accepts valid values', () => {
   const baseEnv = {
     PORT: '3000',
     HOST: '127.0.0.1',
@@ -24,25 +27,96 @@ test('LLM config: rejects invalid LLM_STRUCTURED_OUTPUT_MODE and accepts json_sc
     JWT_SECRET: 'a_very_long_jwt_secret_key_that_is_at_least_32_characters!'
   };
 
-  // Valid json_schema (default or explicit)
+  // Valid defaults
   const cfgDefault = loadConfig({ ...baseEnv });
   assert.equal(cfgDefault.llmStructuredOutputMode, 'json_schema');
+  assert.equal(cfgDefault.llmTimeoutMs, undefined);
+  assert.equal(cfgDefault.llmMaxRetries, undefined);
+  assert.equal(cfgDefault.llmMaxTokens, undefined);
+  assert.equal(cfgDefault.llmThinkingMode, undefined);
 
-  const cfgSchema = loadConfig({ ...baseEnv, LLM_STRUCTURED_OUTPUT_MODE: 'json_schema' });
-  assert.equal(cfgSchema.llmStructuredOutputMode, 'json_schema');
+  // Valid explicit configs
+  const cfgValid = loadConfig({
+    ...baseEnv,
+    LLM_STRUCTURED_OUTPUT_MODE: 'json_object',
+    LLM_TIMEOUT_MS: '180000',
+    LLM_MAX_RETRIES: '1',
+    LLM_MAX_TOKENS: '8192',
+    LLM_THINKING_MODE: 'disabled'
+  });
+  assert.equal(cfgValid.llmStructuredOutputMode, 'json_object');
+  assert.equal(cfgValid.llmTimeoutMs, 180000);
+  assert.equal(cfgValid.llmMaxRetries, 1);
+  assert.equal(cfgValid.llmMaxTokens, 8192);
+  assert.equal(cfgValid.llmThinkingMode, 'disabled');
 
-  // Valid json_object
-  const cfgObject = loadConfig({ ...baseEnv, LLM_STRUCTURED_OUTPUT_MODE: 'json_object' });
-  assert.equal(cfgObject.llmStructuredOutputMode, 'json_object');
+  // Boundaries & edge valid
+  const cfgMin = loadConfig({
+    ...baseEnv,
+    LLM_TIMEOUT_MS: '10000',
+    LLM_MAX_RETRIES: '0',
+    LLM_MAX_TOKENS: '512',
+    LLM_THINKING_MODE: 'enabled'
+  });
+  assert.equal(cfgMin.llmTimeoutMs, 10000);
+  assert.equal(cfgMin.llmMaxRetries, 0);
+  assert.equal(cfgMin.llmMaxTokens, 512);
+  assert.equal(cfgMin.llmThinkingMode, 'enabled');
 
-  // Invalid value must throw
+  const cfgMax = loadConfig({
+    ...baseEnv,
+    LLM_TIMEOUT_MS: '300000',
+    LLM_MAX_RETRIES: '2',
+    LLM_MAX_TOKENS: '16384'
+  });
+  assert.equal(cfgMax.llmTimeoutMs, 300000);
+  assert.equal(cfgMax.llmMaxRetries, 2);
+  assert.equal(cfgMax.llmMaxTokens, 16384);
+
+  // Invalid LLM_STRUCTURED_OUTPUT_MODE
   assert.throws(
     () => loadConfig({ ...baseEnv, LLM_STRUCTURED_OUTPUT_MODE: 'invalid_mode' }),
     /LLM_STRUCTURED_OUTPUT_MODE must be either "json_schema" or "json_object"/
   );
+
+  // Invalid LLM_TIMEOUT_MS
+  assert.throws(
+    () => loadConfig({ ...baseEnv, LLM_TIMEOUT_MS: '9999' }),
+    /LLM_TIMEOUT_MS must be an integer between 10000 and 300000/
+  );
+  assert.throws(
+    () => loadConfig({ ...baseEnv, LLM_TIMEOUT_MS: '300001' }),
+    /LLM_TIMEOUT_MS must be an integer between 10000 and 300000/
+  );
+
+  // Invalid LLM_MAX_RETRIES
+  assert.throws(
+    () => loadConfig({ ...baseEnv, LLM_MAX_RETRIES: '-1' }),
+    /LLM_MAX_RETRIES must be an integer between 0 and 2/
+  );
+  assert.throws(
+    () => loadConfig({ ...baseEnv, LLM_MAX_RETRIES: '3' }),
+    /LLM_MAX_RETRIES must be an integer between 0 and 2/
+  );
+
+  // Invalid LLM_MAX_TOKENS
+  assert.throws(
+    () => loadConfig({ ...baseEnv, LLM_MAX_TOKENS: '511' }),
+    /LLM_MAX_TOKENS must be an integer between 512 and 16384/
+  );
+  assert.throws(
+    () => loadConfig({ ...baseEnv, LLM_MAX_TOKENS: '16385' }),
+    /LLM_MAX_TOKENS must be an integer between 512 and 16384/
+  );
+
+  // Invalid LLM_THINKING_MODE
+  assert.throws(
+    () => loadConfig({ ...baseEnv, LLM_THINKING_MODE: 'invalid_thinking' }),
+    /LLM_THINKING_MODE must be either "enabled" or "disabled"/
+  );
 });
 
-test('OpenAICompatibleProvider: json_schema mode sends json_schema, strict, and schema', async () => {
+test('OpenAICompatibleProvider: json_schema mode sends json_schema, strict, schema, max_tokens, and thinking if configured', async () => {
   const originalFetch = globalThis.fetch;
   try {
     let capturedBody: any = null;
@@ -66,7 +140,9 @@ test('OpenAICompatibleProvider: json_schema mode sends json_schema, strict, and 
 
     const provider = new OpenAICompatibleProvider({
       apiKey: 'test-llm-key',
-      structuredOutputMode: 'json_schema'
+      structuredOutputMode: 'json_schema',
+      maxTokens: 4096,
+      thinkingMode: 'disabled'
     });
 
     const Schema = Type.Object({
@@ -86,12 +162,14 @@ test('OpenAICompatibleProvider: json_schema mode sends json_schema, strict, and 
     assert.equal(capturedBody.response_format.type, 'json_schema');
     assert.equal(capturedBody.response_format.json_schema.strict, true);
     assert.ok(capturedBody.response_format.json_schema.schema);
+    assert.equal(capturedBody.max_tokens, 4096);
+    assert.deepEqual(capturedBody.thinking, { type: 'disabled' });
   } finally {
     globalThis.fetch = originalFetch;
   }
 });
 
-test('OpenAICompatibleProvider: json_object mode sends ONLY response_format: { type: "json_object" }', async () => {
+test('OpenAICompatibleProvider: json_object mode sends ONLY response_format: { type: "json_object" } without schema fields and omits thinking when undefined', async () => {
   const originalFetch = globalThis.fetch;
   try {
     let capturedBody: any = null;
@@ -136,6 +214,180 @@ test('OpenAICompatibleProvider: json_object mode sends ONLY response_format: { t
     assert.equal(capturedBody.response_format.json_schema, undefined);
     assert.equal(capturedBody.response_format.strict, undefined);
     assert.equal(capturedBody.response_format.schema, undefined);
+    assert.equal(capturedBody.max_tokens, 8192, 'Default max_tokens must be 8192');
+    assert.equal(capturedBody.thinking, undefined, 'thinking field must be omitted when undefined');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('isTimeoutLikeError: correctly identifies all timeout patterns and error codes', () => {
+  // DOMException / Error name TimeoutError
+  assert.equal(isTimeoutLikeError({ name: 'TimeoutError', message: 'The operation was aborted due to timeout' }), true);
+  // Numeric code 23
+  assert.equal(isTimeoutLikeError({ code: 23, message: 'The operation was aborted due to timeout' }), true);
+  // String code "23"
+  assert.equal(isTimeoutLikeError({ code: '23', message: 'aborted' }), true);
+  // ABORT_ERR
+  assert.equal(isTimeoutLikeError({ code: 'ABORT_ERR', message: 'aborted due to timeout' }), true);
+  // AbortError with timeout message
+  assert.equal(isTimeoutLikeError({ name: 'AbortError', message: 'The operation was aborted due to timeout' }), true);
+  assert.equal(isTimeoutLikeError({ name: 'AbortError', message: 'Request timed out' }), true);
+  // General error with timeout message
+  assert.equal(isTimeoutLikeError(new Error('Connection timed out')), true);
+  // Nested cause
+  assert.equal(isTimeoutLikeError({ message: 'fetch failed', cause: { code: 23, name: 'TimeoutError' } }), true);
+
+  // Non-timeout errors
+  assert.equal(isTimeoutLikeError(new Error('Normal validation failed')), false);
+  assert.equal(isTimeoutLikeError({ code: 400, message: 'Bad request' }), false);
+  assert.equal(isTimeoutLikeError(null), false);
+  assert.equal(isTimeoutLikeError(undefined), false);
+});
+
+test('OpenAICompatibleProvider: fetch throwing TimeoutError maps to AI_TIMEOUT 503 retryable=true', async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    let callCount = 0;
+    globalThis.fetch = (async () => {
+      callCount++;
+      const timeoutErr = new Error('The operation was aborted due to timeout');
+      timeoutErr.name = 'TimeoutError';
+      (timeoutErr as any).code = 23;
+      throw timeoutErr;
+    }) as any;
+
+    const provider = new OpenAICompatibleProvider({
+      apiKey: 'test-llm-key',
+      timeoutMs: 30000,
+      maxRetries: 0
+    });
+
+    await assert.rejects(
+      async () =>
+        provider.generateStructured({
+          systemPrompt: 'sys',
+          userPrompt: 'user',
+          schema: Type.Object({ a: Type.String() })
+        }),
+      (err: any) => {
+        assert.ok(err instanceof ProviderError);
+        assert.equal(err.code, 'AI_TIMEOUT');
+        assert.equal(err.statusCode, 503);
+        assert.equal(err.retryable, true);
+        assert.equal(err.message, 'LLM provider request timed out');
+        return true;
+      }
+    );
+
+    assert.equal(callCount, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('OpenAICompatibleProvider: response.text() throwing code 23 DOMException maps to AI_TIMEOUT 503 retryable=true', async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    let callCount = 0;
+    globalThis.fetch = (async () => {
+      callCount++;
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        text: async () => {
+          const streamErr = new Error('The operation was aborted due to timeout');
+          streamErr.name = 'TimeoutError';
+          (streamErr as any).code = 23;
+          throw streamErr;
+        }
+      } as any;
+    }) as any;
+
+    const provider = new OpenAICompatibleProvider({
+      apiKey: 'test-llm-key',
+      timeoutMs: 30000,
+      maxRetries: 0
+    });
+
+    await assert.rejects(
+      async () =>
+        provider.generateStructured({
+          systemPrompt: 'sys',
+          userPrompt: 'user',
+          schema: Type.Object({ a: Type.String() })
+        }),
+      (err: any) => {
+        assert.ok(err instanceof ProviderError);
+        assert.equal(err.code, 'AI_TIMEOUT');
+        assert.equal(err.statusCode, 503);
+        assert.equal(err.retryable, true);
+        return true;
+      }
+    );
+
+    assert.equal(callCount, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('OpenAICompatibleProvider: respects maxRetries (LLM_MAX_RETRIES=1 max 2 calls, LLM_MAX_RETRIES=0 max 1 call)', async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    // 1. maxRetries = 1 -> initial + 1 retry = 2 calls total
+    let callCount1 = 0;
+    globalThis.fetch = (async () => {
+      callCount1++;
+      const timeoutErr = new Error('The operation was aborted due to timeout');
+      timeoutErr.name = 'TimeoutError';
+      (timeoutErr as any).code = 23;
+      throw timeoutErr;
+    }) as any;
+
+    const provider1 = new OpenAICompatibleProvider({
+      apiKey: 'test-llm-key',
+      maxRetries: 1,
+      retryOptions: { initialDelayMs: 0, sleep: async () => {} }
+    });
+
+    await assert.rejects(
+      async () =>
+        provider1.generateStructured({
+          systemPrompt: 'sys',
+          userPrompt: 'user',
+          schema: Type.Object({ a: Type.String() })
+        }),
+      (err: any) => err.code === 'AI_TIMEOUT'
+    );
+    assert.equal(callCount1, 2, 'Must perform at most 2 calls when maxRetries=1');
+
+    // 2. maxRetries = 0 -> only 1 call
+    let callCount2 = 0;
+    globalThis.fetch = (async () => {
+      callCount2++;
+      const timeoutErr = new Error('The operation was aborted due to timeout');
+      timeoutErr.name = 'TimeoutError';
+      throw timeoutErr;
+    }) as any;
+
+    const provider2 = new OpenAICompatibleProvider({
+      apiKey: 'test-llm-key',
+      maxRetries: 0,
+      retryOptions: { initialDelayMs: 0, sleep: async () => {} }
+    });
+
+    await assert.rejects(
+      async () =>
+        provider2.generateStructured({
+          systemPrompt: 'sys',
+          userPrompt: 'user',
+          schema: Type.Object({ a: Type.String() })
+        }),
+      (err: any) => err.code === 'AI_TIMEOUT'
+    );
+    assert.equal(callCount2, 1, 'Must perform only 1 call when maxRetries=0');
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -274,6 +526,7 @@ test('OpenAICompatibleProvider: 401, 429, 5xx do NOT trigger fallback', async ()
       const provider = new OpenAICompatibleProvider({
         apiKey: 'test-llm-key',
         structuredOutputMode: 'json_schema',
+        maxRetries: 0,
         retryOptions: { maxRetries: 0 }
       });
 
@@ -341,12 +594,19 @@ test('OpenAICompatibleProvider: error detail is sanitized, truncated <= 300 char
   }
 });
 
-test('Prompt contract: generate-trip prompt specifies strict OUTPUT CONTRACT and version 2026-09-01.v2', () => {
-  assert.equal(GENERATION_PROMPT_VERSION, '2026-09-01.v2');
+test('Prompt contract: generate-trip prompt specifies strict OUTPUT CONTRACT, shape example, and version 2026-09-01.v3', () => {
+  assert.equal(GENERATION_PROMPT_VERSION, '2026-09-01.v3');
   assert.ok(TRIP_GENERATION_SYSTEM_PROMPT.includes('OUTPUT CONTRACT:'));
   assert.ok(TRIP_GENERATION_SYSTEM_PROMPT.includes('Return exactly one valid JSON object.'));
   assert.ok(TRIP_GENERATION_SYSTEM_PROMPT.includes('Do not wrap the response in Markdown or code fences.'));
   assert.ok(TRIP_GENERATION_SYSTEM_PROMPT.includes('The first non-whitespace character must be "{" and the last must be "}'));
   assert.ok(TRIP_GENERATION_SYSTEM_PROMPT.includes('All attraction and food poiId values must come from allowedPoiIds.'));
+  assert.ok(TRIP_GENERATION_SYSTEM_PROMPT.includes('OUTPUT FORMAT SHAPE EXAMPLE'));
+  assert.ok(TRIP_GENERATION_SYSTEM_PROMPT.includes('<allowedPoiId>'));
+  assert.ok(TRIP_GENERATION_SYSTEM_PROMPT.includes('"schemaVersion": 1'));
+  assert.ok(TRIP_GENERATION_SYSTEM_PROMPT.includes('"destination":'));
+  assert.ok(TRIP_GENERATION_SYSTEM_PROMPT.includes('"days":'));
+  assert.ok(TRIP_GENERATION_SYSTEM_PROMPT.includes('"budget":'));
+  assert.ok(TRIP_GENERATION_SYSTEM_PROMPT.includes('"transportation":'));
 });
 

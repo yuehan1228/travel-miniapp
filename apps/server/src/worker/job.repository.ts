@@ -210,6 +210,28 @@ export class JobRepository {
   }
 
   /**
+   * 刷新正在执行任务的锁定时间（心跳保活）
+   */
+  async touchLock(jobId: string): Promise<boolean> {
+    const now = new Date();
+    const result = await this.db
+      .update(generationJobs)
+      .set({
+        lockedAt: now,
+        updatedAt: now
+      })
+      .where(
+        and(
+          eq(generationJobs.id, jobId),
+          eq(generationJobs.status, 'running')
+        )
+      )
+      .returning();
+
+    return result.length > 0;
+  }
+
+  /**
    * 标记任务完成并更新 Trip 状态为 ready
    */
   async completeJob(jobId: string, payload?: Record<string, unknown>): Promise<void> {

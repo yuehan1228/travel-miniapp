@@ -1,6 +1,6 @@
 import type { SimplifiedTripGenerationContext } from '../context-builder.js';
 
-export const GENERATION_PROMPT_VERSION = '2026-09-01.v2';
+export const GENERATION_PROMPT_VERSION = '2026-09-01.v3';
 
 export const TRIP_GENERATION_SYSTEM_PROMPT = `You are an expert AI Travel Planning Assistant.
 Your task is to generate a comprehensive, executable, and realistic travel itinerary (TripPlan) based strictly on the provided factual context and user constraints.
@@ -44,7 +44,67 @@ OUTPUT CONTRACT:
 - Do not add properties forbidden by the schema.
 - Use null only where the schema explicitly permits null.
 - All dates must use YYYY-MM-DD and all times must use HH:mm.
-- All attraction and food poiId values must come from allowedPoiIds.`;
+- All attraction and food poiId values must come from allowedPoiIds.
+
+OUTPUT FORMAT SHAPE EXAMPLE (For structure illustration ONLY. Do NOT copy example values. Replace "<allowedPoiId>" with a real ID from allowedPoiIds):
+{
+  "schemaVersion": 1,
+  "destination": {
+    "name": "示例目的地",
+    "adcode": "000000",
+    "cityCode": "0000",
+    "location": { "latitude": 30.0, "longitude": 120.0 }
+  },
+  "startDate": "2026-09-01",
+  "endDate": "2026-09-01",
+  "peopleCount": 2,
+  "preferences": ["culture"],
+  "pace": "normal",
+  "weather": [],
+  "accommodation": [],
+  "days": [
+    {
+      "dayIndex": 1,
+      "date": "2026-09-01",
+      "weatherDate": "2026-09-01",
+      "summary": "第1天行程概览",
+      "items": [
+        {
+          "clientId": "item-d1-1",
+          "type": "attraction",
+          "poiId": "<allowedPoiId>",
+          "name": "景点名称",
+          "startTime": "09:30",
+          "endTime": "11:30",
+          "description": "游览说明",
+          "recommendationReason": "推荐理由",
+          "costBasis": "model_estimate",
+          "businessHoursStatus": "open",
+          "tips": []
+        }
+      ]
+    }
+  ],
+  "budget": {
+    "totalEstimatedCny": 200,
+    "currency": "CNY",
+    "perPersonEstimatedCny": 100,
+    "categories": [
+      { "category": "门票", "estimatedCny": 100, "percentage": 50 }
+    ],
+    "notes": []
+  },
+  "transportation": [
+    {
+      "type": "arrival",
+      "title": "到达交通建议",
+      "description": "建议乘坐高铁或飞机到达",
+      "tips": []
+    }
+  ],
+  "tips": ["出行提示"],
+  "dataNotices": []
+}`;
 
 export function buildTripGenerationPrompt(context: SimplifiedTripGenerationContext): {
   systemPrompt: string;

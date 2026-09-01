@@ -45,6 +45,7 @@ export function isRetryableError(error: unknown): boolean {
     code === 'PROVIDER_ERROR' ||
     code === 'WEATHER_UNAVAILABLE' ||
     code === 'AI_UNAVAILABLE' ||
+    code === 'AI_TIMEOUT' ||
     code === 'DATABASE_UNAVAILABLE' ||
     code === 'WECHAT_UNAVAILABLE' ||
     err.statusCode === 429 ||

@@ -24,6 +24,18 @@ export class GenerationWorker {
    */
   async processJob(job: GenerationJob): Promise<TripGenerationWorkflowResult> {
     const jobRepo = this.dependencies.jobRepo;
+    let heartbeatTimer: NodeJS.Timeout | null = null;
+
+    if (jobRepo) {
+      heartbeatTimer = setInterval(async () => {
+        try {
+          await jobRepo.touchLock(job.id);
+        } catch (err: unknown) {
+          console.error(`Failed to touch lock for job ${job.id}:`, err instanceof Error ? err.message : String(err));
+        }
+      }, 30_000);
+      heartbeatTimer.unref();
+    }
 
     try {
       return await runTripGenerationWorkflow(
@@ -47,6 +59,10 @@ export class GenerationWorker {
         });
       }
       throw err;
+    } finally {
+      if (heartbeatTimer) {
+        clearInterval(heartbeatTimer);
+      }
     }
   }
 

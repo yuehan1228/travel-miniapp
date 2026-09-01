@@ -565,6 +565,7 @@ test('isRetryableError: classifies transient provider errors and permanent busin
   assert.equal(isRetryableError(new AppError('PROVIDER_QUOTA_EXCEEDED', 429, 'Rate limited')), true);
   assert.equal(isRetryableError(new AppError('WEATHER_UNAVAILABLE', 503, 'Weather upstream down')), true);
   assert.equal(isRetryableError(new AppError('AI_UNAVAILABLE', 503, 'AI upstream down')), true);
+  assert.equal(isRetryableError(new AppError('AI_TIMEOUT', 503, 'AI request timed out')), true);
   assert.equal(isRetryableError({ statusCode: 503, message: 'Service Unavailable' }), true);
   assert.equal(isRetryableError({ name: 'TimeoutError', message: 'Connection timed out' }), true);
 

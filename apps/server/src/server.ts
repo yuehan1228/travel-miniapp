@@ -69,7 +69,11 @@ async function main() {
         apiKey: config.llmApiKey,
         baseUrl: config.llmBaseUrl,
         model: config.llmModel,
-        structuredOutputMode: config.llmStructuredOutputMode ?? 'json_schema'
+        structuredOutputMode: config.llmStructuredOutputMode ?? 'json_schema',
+        timeoutMs: config.llmTimeoutMs,
+        maxRetries: config.llmMaxRetries,
+        maxTokens: config.llmMaxTokens,
+        thinkingMode: config.llmThinkingMode
       })
     : undefined;
 

@@ -17,6 +17,10 @@ export interface ServerConfig {
   llmBaseUrl?: string;
   llmModel?: string;
   llmStructuredOutputMode?: LLMStructuredOutputMode;
+  llmTimeoutMs?: number;
+  llmMaxRetries?: number;
+  llmMaxTokens?: number;
+  llmThinkingMode?: 'enabled' | 'disabled';
   rateLimitLoginMax?: number;
   rateLimitGenerateMax?: number;
   rateLimitPoiMax?: number;
@@ -90,6 +94,41 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   }
   const llmStructuredOutputMode = rawStructuredOutputMode as LLMStructuredOutputMode;
 
+  let llmTimeoutMs: number | undefined;
+  if (env.LLM_TIMEOUT_MS !== undefined && env.LLM_TIMEOUT_MS !== '') {
+    const parsed = Number(env.LLM_TIMEOUT_MS);
+    if (!Number.isInteger(parsed) || parsed < 10000 || parsed > 300000) {
+      throw new Error('LLM_TIMEOUT_MS must be an integer between 10000 and 300000');
+    }
+    llmTimeoutMs = parsed;
+  }
+
+  let llmMaxRetries: number | undefined;
+  if (env.LLM_MAX_RETRIES !== undefined && env.LLM_MAX_RETRIES !== '') {
+    const parsed = Number(env.LLM_MAX_RETRIES);
+    if (!Number.isInteger(parsed) || parsed < 0 || parsed > 2) {
+      throw new Error('LLM_MAX_RETRIES must be an integer between 0 and 2');
+    }
+    llmMaxRetries = parsed;
+  }
+
+  let llmMaxTokens: number | undefined;
+  if (env.LLM_MAX_TOKENS !== undefined && env.LLM_MAX_TOKENS !== '') {
+    const parsed = Number(env.LLM_MAX_TOKENS);
+    if (!Number.isInteger(parsed) || parsed < 512 || parsed > 16384) {
+      throw new Error('LLM_MAX_TOKENS must be an integer between 512 and 16384');
+    }
+    llmMaxTokens = parsed;
+  }
+
+  let llmThinkingMode: 'enabled' | 'disabled' | undefined;
+  if (env.LLM_THINKING_MODE !== undefined && env.LLM_THINKING_MODE !== '') {
+    if (env.LLM_THINKING_MODE !== 'enabled' && env.LLM_THINKING_MODE !== 'disabled') {
+      throw new Error('LLM_THINKING_MODE must be either "enabled" or "disabled"');
+    }
+    llmThinkingMode = env.LLM_THINKING_MODE;
+  }
+
   return {
     host,
     port,
@@ -107,6 +146,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     llmBaseUrl: env.LLM_BASE_URL || env.OPENAI_BASE_URL,
     llmModel: env.LLM_MODEL || env.OPENAI_MODEL,
     llmStructuredOutputMode,
+    llmTimeoutMs,
+    llmMaxRetries,
+    llmMaxTokens,
+    llmThinkingMode,
     rateLimitLoginMax: env.RATE_LIMIT_LOGIN_MAX ? Number(env.RATE_LIMIT_LOGIN_MAX) : undefined,
     rateLimitGenerateMax: env.RATE_LIMIT_GENERATE_MAX ? Number(env.RATE_LIMIT_GENERATE_MAX) : undefined,
     rateLimitPoiMax: env.RATE_LIMIT_POI_MAX ? Number(env.RATE_LIMIT_POI_MAX) : undefined,
