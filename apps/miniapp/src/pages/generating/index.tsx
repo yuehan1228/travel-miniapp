@@ -15,10 +15,19 @@ import './index.scss';
 
 const POLL_INTERVAL_MS = 2500;
 
+function safeDecode(val?: string, fallback = ''): string {
+  if (!val) return fallback;
+  try {
+    return decodeURIComponent(val);
+  } catch {
+    return val;
+  }
+}
+
 export default function GeneratingPage() {
   const router = useRouter<{ tripId?: string; destination?: string }>();
-  const tripId = router.params.tripId || '';
-  const destination = router.params.destination || '目的地';
+  const tripId = safeDecode(router.params.tripId, '');
+  const destination = safeDecode(router.params.destination, '目的地');
 
   const [status, setStatus] = useState<GenerationStatus | null>(null);
   const [progress, setProgress] = useState<number>(5);

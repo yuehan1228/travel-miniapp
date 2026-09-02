@@ -331,17 +331,17 @@
 .day-action-row {
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
-  gap: 8px;
-  margin-top: 4px;
-  margin-bottom: 12px;
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+  margin-bottom: 16px;
   padding: 0 4px;
 }
 
 .day-action-group {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
   gap: 12px;
   width: 100%;
 }
@@ -350,18 +350,22 @@
   font-size: 20px;
   color: #94a3b8;
   font-weight: 500;
-  text-align: right;
+  text-align: center;
+  width: 100%;
 }
 
 .day-action-btn {
+  flex: 1;
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   background-color: #eef2ff;
   border: 1px solid #c7d2fe;
-  padding: 8px 18px;
+  padding: 10px 0;
   border-radius: 16px;
   transition: all 0.2s ease;
+  box-sizing: border-box;
 
   &__icon {
     font-size: 22px;
