@@ -33,6 +33,7 @@ export class WeatherRepository {
           eq(weatherCache.provider, provider),
           eq(weatherCache.locationKey, locationKey),
           inArray(weatherCache.weatherDate, dates),
+          inArray(weatherCache.weatherType, ['forecast', 'climate_reference']),
           gt(weatherCache.expiresAt, now)
         )
       );

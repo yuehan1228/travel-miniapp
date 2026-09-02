@@ -1,4 +1,4 @@
-import type { AccommodationSuggestion, Destination, GeoPoint, Poi } from '@travel-miniapp/schemas';
+import type { AccommodationSuggestion, Destination, Poi } from '@travel-miniapp/schemas';
 
 export interface AccommodationAreaOptions {
   destination: Destination;

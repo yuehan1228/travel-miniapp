@@ -121,8 +121,8 @@ test('trip api: validates dates and max duration <= 10 days', async () => {
     headers: { authorization: `Bearer ${token}` },
     payload: {
       destination: 'Hangzhou',
-      startDate: '2026-09-01',
-      endDate: '2026-09-11',
+      startDate: '2026-10-01',
+      endDate: '2026-10-15',
       peopleCount: 2,
       preferences: ['culture'],
       pace: 'normal',

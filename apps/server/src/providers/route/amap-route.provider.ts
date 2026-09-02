@@ -1,9 +1,4 @@
-import type {
-  GeoPoint,
-  RouteInput,
-  RouteLeg,
-  TransportMode
-} from '@travel-miniapp/schemas';
+import type { RouteInput, RouteLeg } from '@travel-miniapp/schemas';
 import { AppError } from '../../errors.js';
 import { ProviderError } from '../provider-error.js';
 import { parseRetryAfterHeader, withRetry, type RetryOptions } from '../retry.js';
@@ -42,6 +37,15 @@ export interface AMapRouteResponse {
   route?: AMapRouteData;
 }
 
+function normalizeApiHost(host?: string, defaultHost = 'https://restapi.amap.com'): string {
+  if (!host || !host.trim()) return defaultHost;
+  const trimmed = host.trim();
+  const withProtocol = trimmed.startsWith('http://') || trimmed.startsWith('https://')
+    ? trimmed
+    : `https://${trimmed}`;
+  return withProtocol.replace(/\/$/, '');
+}
+
 export class AMapRouteProvider implements RouteProvider {
   private readonly apiHost: string;
   private readonly timeoutMs: number;
@@ -50,7 +54,7 @@ export class AMapRouteProvider implements RouteProvider {
     if (!config.apiKey) {
       throw new Error('Missing AMap apiKey');
     }
-    this.apiHost = (config.apiHost ?? 'https://restapi.amap.com').replace(/\/$/, '');
+    this.apiHost = normalizeApiHost(config.apiHost);
     this.timeoutMs = config.timeoutMs ?? 5_000;
   }
 

@@ -40,10 +40,6 @@ export function registerRateLimitHooks(app: FastifyInstance, config?: Partial<Se
   function getClientIdentifier(request: FastifyRequest): string {
     const userId = request.user?.id;
     if (userId) return `u:${userId}`;
-    const forwarded = request.headers['x-forwarded-for'];
-    if (typeof forwarded === 'string') {
-      return `ip:${forwarded.split(',')[0].trim()}`;
-    }
     return `ip:${request.ip || '127.0.0.1'}`;
   }
 
@@ -54,7 +50,7 @@ export function registerRateLimitHooks(app: FastifyInstance, config?: Partial<Se
       return { limit: Infinity, bucketName: 'health' };
     }
 
-    if (path.includes('/auth/login')) {
+    if (path === '/api/v1/auth/wechat/login') {
       return { limit: loginMax, bucketName: 'login' };
     }
 
@@ -121,4 +117,3 @@ export function registerRateLimitHooks(app: FastifyInstance, config?: Partial<Se
 export const rateLimitPlugin = async (app: FastifyInstance, options: RateLimitOptions) => {
   registerRateLimitHooks(app, options.config);
 };
-

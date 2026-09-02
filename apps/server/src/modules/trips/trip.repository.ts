@@ -5,11 +5,8 @@ import {
   tripItems,
   trips,
   tripVersions,
-  type NewTripDay,
   type NewTripItem,
   type Trip,
-  type TripDay,
-  type TripItem,
   type TripVersion
 } from '../../db/schema/trips.js';
 
@@ -284,4 +281,3 @@ export function createTripRepository(db: DatabaseClient) {
     saveVersion: (input: SaveTripVersionInput) => saveTripVersionTransaction(db, input)
   };
 }
-

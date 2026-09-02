@@ -38,6 +38,10 @@ export interface SimplifiedTripGenerationContext {
     name: string;
     adcode: string;
     cityCode: string;
+    location: {
+      latitude: number;
+      longitude: number;
+    };
   };
   tripWindow: {
     startDate: string;
@@ -198,7 +202,8 @@ export function buildTripGenerationContext(
     destination: {
       name: destination.name,
       adcode: destination.adcode,
-      cityCode: destination.cityCode
+      cityCode: destination.cityCode,
+      location: destination.location
     },
     tripWindow: {
       startDate,

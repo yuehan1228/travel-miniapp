@@ -69,20 +69,20 @@ export function evaluateWeatherConstraints(
   }
 
   // 2. 高温判定 (>= 35℃)
-  if (weather.tempMaxC !== null && weather.tempMaxC >= config.highTempThresholdC) {
+  if (weather.tempMaxC != null && weather.tempMaxC >= config.highTempThresholdC) {
     tags.push('high_temp');
     avoidMiddayOutdoor = true;
     advice.push(`预计最高气温达到 ${weather.tempMaxC}℃，建议 11:30~15:00 避免长时间户外暴晒，增加室内或午休时间。`);
   }
 
   // 3. 低温判定 (<= 0℃)
-  if (weather.tempMinC !== null && weather.tempMinC <= config.lowTempThresholdC) {
+  if (weather.tempMinC != null && weather.tempMinC <= config.lowTempThresholdC) {
     tags.push('low_temp');
     advice.push(`预计最低气温 ${weather.tempMinC}℃，天气寒冷，请做好防寒保暖，减少夜间长时间户外逗留。`);
   }
 
   // 4. 大风判定 (>= 5级)
-  const windLevel = parseWindScale(weather.windScale);
+  const windLevel = parseWindScale(weather.windScale ?? null);
   if (windLevel >= config.strongWindScaleMin) {
     tags.push('strong_wind');
     advice.push(`风力较大（${weather.windScale}），户外体感温度偏低，水上或高空项目需注意安全。`);

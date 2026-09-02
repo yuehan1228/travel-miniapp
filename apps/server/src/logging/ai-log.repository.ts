@@ -2,8 +2,7 @@ import { desc, eq } from 'drizzle-orm';
 import type { DatabaseClient } from '../db/client.js';
 import {
   aiGenerationLogs,
-  type AiGenerationLog,
-  type NewAiGenerationLog
+  type AiGenerationLog
 } from '../db/schema/ai-logs.js';
 import { generateTraceId, hashPayload, maskSensitiveData } from './logger.js';
 
@@ -82,4 +81,3 @@ export class AiLogRepository {
       .orderBy(desc(aiGenerationLogs.createdAt));
   }
 }
-

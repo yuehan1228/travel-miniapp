@@ -1,7 +1,6 @@
 import type { GenerationJob } from '../db/schema/generation-jobs.js';
 import { AppError } from '../errors.js';
 import { isRetryableError } from './generation-stage.js';
-import type { ClaimJobOptions, JobRepository } from './job.repository.js';
 import {
   runTripGenerationWorkflow,
   type TripGenerationWorkflowDependencies,
@@ -89,4 +88,3 @@ export class GenerationWorker {
     return true;
   }
 }
-

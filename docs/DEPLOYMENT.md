@@ -12,13 +12,12 @@
                                      ▼
                    [ Nginx 反向代理 / 负载均衡网关 (SSL) ]
                                      │
-                 ┌───────────────────┴───────────────────┐
-                 ▼                                       ▼
-    [ Docker 容器节点 A (port 3000) ]        [ Docker 容器节点 B (port 3000) ]
-    - Fastify API Server                    - Fastify API Server
-    - Non-Root 用户 (node)                   - Non-Root 用户 (node)
-    - Healthcheck (/api/v1/health/live)     - Healthcheck (/api/v1/health/live)
-                 └───────────────────┬───────────────────┘
+                                     ▼
+                    [ Docker 容器单实例 (port 3000) ]
+                    - Fastify API Server + Worker
+                    - Non-Root 用户 (node)
+                    - Healthcheck (/api/v1/health/live)
+                                     │
                                      │ TCP 连接池 (pg pool)
                                      ▼
                          [ PostgreSQL 16 数据库 ]
@@ -46,9 +45,11 @@
 | `QWEATHER_API_KEY` | 是 | `qweather_prod_key` | 和风天气 Web API Key |
 | `LLM_API_KEY` | 是 | `sk-prod-xxxx` | 大模型 API Key (DeepSeek/OpenAI compatible) |
 | `LLM_BASE_URL` | 否 | `https://api.deepseek.com` | 大模型 Base URL |
-| `LLM_MODEL` | 否 | `deepseek-chat` | 大模型 Model ID |
-| `RATE_LIMIT_LOGIN_MAX` / `RATE_LIMIT_GENERATE_MAX` / `RATE_LIMIT_POI_MAX` / `RATE_LIMIT_WEATHER_MAX` / `RATE_LIMIT_GLOBAL_MAX` | 否 | 无 | 分接口与全局限流阈值；当前发布审查确认服务尚未注册限流插件，配置暂不生效 |
-| `RATE_LIMIT_WINDOW_MS` | 否 | 无 | 限流时间窗口；同上，需在限流插件接入后才生效 |
+| `LLM_MODEL` | 否 | `deepseek-v4-flash`（Compose 默认） | 大模型 Model ID；须与供应商实际开放模型一致 |
+| `RATE_LIMIT_LOGIN_MAX` / `RATE_LIMIT_GENERATE_MAX` / `RATE_LIMIT_POI_MAX` / `RATE_LIMIT_WEATHER_MAX` / `RATE_LIMIT_GLOBAL_MAX` | 否 | 代码默认 `20/5/60/60/300` | 已注册的分接口与全局限流阈值，必须为正整数 |
+| `RATE_LIMIT_WINDOW_MS` | 否 | `60000` | 进程内限流窗口（毫秒），必须为正整数 |
+
+> 当前限流状态存于单进程内存，MVP 编排应保持单应用实例。扩为多副本前，须在可信网关实施聚合限流或改用共享限流存储；反向代理还须明确配置可信代理来源后再启用客户端 IP 透传。
 
 ---
 
@@ -96,10 +97,10 @@ docker compose --env-file .env.production up -d
    ```
 3. **验证迁移状态**：检查 `drizzle.__drizzle_migrations` 表记录，确认迁移无报错。
 
-### 4.2 零停机滚动更新流程 (Rolling Update)
-1. 数据库迁移完成后，启动新版本容器（Container V2）。
+### 4.2 受控切换流程
+1. 数据库迁移完成后，在不接收公网流量的端口启动新版本容器（Container V2）。
 2. 等待新版本容器健康探针 `GET /api/v1/health/ready` 返回 HTTP 200。
-3. Nginx / 负载均衡器切换流量至 Container V2。
+3. Nginx / 网关一次性切换流量至 Container V2；不要长期同时运行多个应用实例。
 4. 优雅停止并下线旧版本容器（Container V1）。
 
 ---
@@ -139,4 +140,4 @@ docker compose start server
    - 数据库连接中断时返回 HTTP 503，响应使用统一错误信封且不暴露连接信息。
 
 3. **日志与脱敏**：
-   - 生产环境统一输出标准 JSON 格式日志，已自动通过 `maskSensitiveContext` 脱敏用户手机号、身份证、密钥等私密信息。
+   - 生产环境统一输出标准 JSON 格式日志，通过 `maskSensitiveData` 与请求序列化器脱敏 token、openid、code、prompt、API Key、`shareToken` 查询参数等敏感信息。

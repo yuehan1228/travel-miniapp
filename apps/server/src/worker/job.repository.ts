@@ -1,10 +1,9 @@
-import { and, desc, eq, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, lt, sql } from 'drizzle-orm';
 import type { DatabaseClient } from '../db/client.js';
 import {
   generationJobs,
   trips,
-  type GenerationJob,
-  type NewGenerationJob
+  type GenerationJob
 } from '../db/schema.js';
 import { AppError } from '../errors.js';
 

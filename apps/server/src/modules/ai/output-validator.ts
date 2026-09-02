@@ -7,10 +7,7 @@ import {
   type TripPlan
 } from '@travel-miniapp/schemas';
 import type { WeatherConstraintEvaluation } from '../weather/weather.rules.js';
-import {
-  validateTripBusinessRules,
-  type BusinessValidationError
-} from '../trips/trip-business-validator.js';
+import { validateTripBusinessRules } from '../trips/trip-business-validator.js';
 
 export interface OutputValidationError {
   code: string;
@@ -201,4 +198,3 @@ export function validateAiTripOutput(
     plan: errors.length === 0 ? plan : undefined
   };
 }
-

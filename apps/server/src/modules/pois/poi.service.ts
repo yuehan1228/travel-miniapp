@@ -1,6 +1,4 @@
 import type {
-  Destination,
-  GeoPoint,
   Poi,
   PoiCategory,
   PoiSearchInput,

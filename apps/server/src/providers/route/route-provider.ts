@@ -1,4 +1,4 @@
-import type { GeoPoint, RouteInput, RouteLeg, TransportMode } from '@travel-miniapp/schemas';
+import type { RouteInput, RouteLeg } from '@travel-miniapp/schemas';
 
 export * from './route-mode.js';
 export * from './amap-route.provider.js';
@@ -55,4 +55,3 @@ export class StubRouteProvider implements RouteProvider {
     };
   }
 }
-

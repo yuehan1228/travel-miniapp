@@ -103,6 +103,83 @@ test('trip service: createTripDraft and getTripDetail', async () => {
   );
 });
 
+test('trip service: getTripDetail refreshes fallback weather before returning the plan', async () => {
+  const requestsMade: any[] = [];
+  const unavailableWeather = {
+    date: '2026-09-10',
+    weatherType: 'unavailable',
+    condition: '暂无预报或气候数据',
+    sourceName: '系统'
+  };
+  const qweatherForecast = {
+    date: '2026-09-10',
+    weatherType: 'forecast',
+    condition: '晴',
+    tempMinC: 21,
+    tempMaxC: 30,
+    precipitationMm: 0,
+    windScale: '1-2级',
+    airQuality: null,
+    sourceName: '和风天气',
+    sourceUpdatedAt: '2026-09-02T08:00:00.000Z',
+    confidenceNote: '官方多日天气预报'
+  };
+
+  Taro.getStorageSync = (() => ({
+    token: 'mock_jwt_token',
+    expiresAt: new Date(Date.now() + 3600 * 1000).toISOString(),
+    user: { id: 'u-1', nickname: null, avatarUrl: null }
+  })) as any;
+
+  Taro.request = (async (opts: any) => {
+    requestsMade.push(opts);
+    if (opts.url.endsWith('/trips/trip-weather') && opts.method === 'GET') {
+      return {
+        statusCode: 200,
+        data: {
+          data: {
+            id: 'trip-weather',
+            destinationName: '成都市',
+            status: 'ready',
+            currentVersion: 1,
+            isOwner: true,
+            planSnapshot: { weather: [unavailableWeather] }
+          },
+          requestId: 'req-detail'
+        }
+      };
+    }
+
+    if (opts.url.endsWith('/trips/trip-weather/refresh-weather') && opts.method === 'POST') {
+      return {
+        statusCode: 200,
+        data: {
+          data: {
+            tripId: 'trip-weather',
+            version: 2,
+            planSnapshot: { weather: [qweatherForecast] },
+            refreshed: true,
+            weatherUpdatedCount: 1,
+            notice: '已成功刷新 1 天的天气数据'
+          },
+          requestId: 'req-weather'
+        }
+      };
+    }
+
+    return { statusCode: 404, data: { error: { code: 'NOT_FOUND' } } };
+  }) as any;
+
+  const detail = await getTripDetail('trip-weather');
+
+  assert.equal(requestsMade.length, 2);
+  assert.equal(requestsMade[1].method, 'POST');
+  assert.deepEqual(requestsMade[1].data, { expectedCurrentVersion: 1 });
+  assert.equal(detail.currentVersion, 2);
+  assert.equal(detail.planSnapshot?.weather[0].weatherType, 'forecast');
+  assert.equal(detail.planSnapshot?.weather[0].sourceName, '和风天气');
+});
+
 test('trip service: toggleFavorite, deleteTrip and listUserTrips favorite query', async () => {
   const requestsMade: any[] = [];
 
@@ -422,7 +499,6 @@ test('trip service: refreshTripWeather sends POST to /trips/:id/refresh-weather'
     expectedCurrentVersion: 1
   });
 });
-
 
 
 

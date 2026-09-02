@@ -100,7 +100,22 @@ export async function createTripVersionCasTransaction(
     const targetVersion = input.expectedCurrentVersion + 1;
     const sourceVersion = input.sourceVersion !== undefined ? input.sourceVersion : input.expectedCurrentVersion;
 
-    // 2. 写入 trip_versions
+    // 2. 先以 CAS 抢占版本号；后续写入失败会随事务一并回滚。
+    const updatedTrips = await tx
+      .update(trips)
+      .set({
+        currentVersion: targetVersion,
+        status: 'ready',
+        updatedAt: now
+      })
+      .where(and(eq(trips.id, input.tripId), eq(trips.currentVersion, input.expectedCurrentVersion)))
+      .returning();
+
+    if (updatedTrips.length === 0) {
+      throw new AppError('VERSION_CONFLICT', 409, 'Concurrent version update collision');
+    }
+
+    // 3. 写入 trip_versions
     const [versionRecord] = await tx
       .insert(tripVersions)
       .values({
@@ -116,7 +131,7 @@ export async function createTripVersionCasTransaction(
       })
       .returning();
 
-    // 3. 写入 trip_days 与 trip_items 快照
+    // 4. 写入 trip_days 与 trip_items 快照
     for (const day of input.plan.days) {
       const matchingWeather = input.plan.weather?.find((w) => w.date === day.date) ?? {};
 
@@ -146,28 +161,13 @@ export async function createTripVersionCasTransaction(
           endTime: item.endTime,
           description: item.description ?? null,
           recommendationReason: item.recommendationReason ?? null,
-          estimatedCost: item.estimatedCostCny !== undefined ? item.estimatedCostCny.toFixed(2) : null,
+          estimatedCost: item.estimatedCostCny != null ? item.estimatedCostCny.toFixed(2) : null,
           costBasis: item.costBasis ?? 'unknown',
           businessHoursStatus: item.businessHoursStatus ?? 'unknown',
           transportToNext: item.transportToNext ? (item.transportToNext as any) : null,
           tips: (item.tips as any) ?? []
         });
       }
-    }
-
-    // 4. CAS 条件更新 trips 表
-    const updatedTrips = await tx
-      .update(trips)
-      .set({
-        currentVersion: targetVersion,
-        status: 'ready',
-        updatedAt: now
-      })
-      .where(and(eq(trips.id, input.tripId), eq(trips.currentVersion, input.expectedCurrentVersion)))
-      .returning();
-
-    if (updatedTrips.length === 0) {
-      throw new AppError('VERSION_CONFLICT', 409, 'Concurrent version update collision');
     }
 
     return versionRecord;
@@ -255,7 +255,7 @@ export async function saveTripVersionTransaction(
           endTime: item.endTime,
           description: item.description ?? null,
           recommendationReason: item.recommendationReason ?? null,
-          estimatedCost: item.estimatedCostCny !== undefined ? item.estimatedCostCny.toFixed(2) : null,
+          estimatedCost: item.estimatedCostCny != null ? item.estimatedCostCny.toFixed(2) : null,
           costBasis: item.costBasis ?? 'unknown',
           businessHoursStatus: item.businessHoursStatus ?? 'unknown',
           transportToNext: item.transportToNext ? (item.transportToNext as any) : null,
@@ -277,4 +277,3 @@ export async function saveTripVersionTransaction(
     return versionRecord;
   });
 }
-

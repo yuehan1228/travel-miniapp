@@ -1,4 +1,5 @@
 import { Value, type TSchema } from '@travel-miniapp/schemas';
+import OpenAI, { APIError } from 'openai';
 import { AppError } from '../../errors.js';
 import { ProviderError } from '../provider-error.js';
 import { parseRetryAfterHeader, withRetry } from '../retry.js';
@@ -10,26 +11,9 @@ import type {
 } from './llm-provider.js';
 import type { LLMProviderConfig, LLMStructuredOutputMode } from './llm.config.js';
 
-interface OpenAIResponseChoice {
-  index: number;
-  message?: {
-    role: string;
-    content?: string | null;
-    refusal?: string | null;
-  };
-  finish_reason?: string;
-}
-
-interface OpenAICompletionResponse {
-  id?: string;
-  model?: string;
-  choices?: OpenAIResponseChoice[];
-  usage?: {
-    prompt_tokens?: number;
-    completion_tokens?: number;
-    total_tokens?: number;
-  };
-}
+type DeepSeekChatCompletionParams = OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming & {
+  thinking?: { type: 'enabled' | 'disabled' };
+};
 
 interface SanitizedErrorDetail {
   code?: string;
@@ -122,14 +106,15 @@ function extractSanitizedErrorDetail(rawText: string, status: number): Sanitized
 export function isTimeoutLikeError(error: unknown): boolean {
   if (!error) return false;
 
-  const check = (err: any): boolean => {
+  const check = (err: unknown): boolean => {
     if (!err || typeof err !== 'object') return false;
 
-    const name = typeof err.name === 'string' ? err.name : '';
-    const code = err.code;
-    const message = typeof err.message === 'string' ? err.message : '';
+    const details = err as { name?: unknown; code?: unknown; message?: unknown; cause?: unknown };
+    const name = typeof details.name === 'string' ? details.name : '';
+    const code = details.code;
+    const message = typeof details.message === 'string' ? details.message : '';
 
-    if (name === 'TimeoutError') return true;
+    if (name === 'TimeoutError' || name === 'APIConnectionTimeoutError') return true;
     if (code === 23 || code === '23' || code === 'ABORT_ERR' || code === 'ETIMEDOUT' || code === 'ESOCKETTIMEDOUT') {
       return true;
     }
@@ -143,8 +128,8 @@ export function isTimeoutLikeError(error: unknown): boolean {
       return true;
     }
 
-    if (err.cause && typeof err.cause === 'object') {
-      return check(err.cause);
+    if (details.cause && typeof details.cause === 'object') {
+      return check(details.cause);
     }
 
     return false;
@@ -153,11 +138,37 @@ export function isTimeoutLikeError(error: unknown): boolean {
   return check(error);
 }
 
+function getApiErrorStatus(error: unknown): number | undefined {
+  return error instanceof APIError ? error.status : undefined;
+}
+
+function getApiErrorDetail(error: APIError): SanitizedErrorDetail {
+  return extractSanitizedErrorDetail(JSON.stringify(error.error ?? {}), error.status ?? 500);
+}
+
+function isFormatFallbackError(error: unknown): boolean {
+  return (
+    error instanceof ProviderError &&
+    error.code === 'VALIDATION_ERROR' &&
+    typeof error.cause === 'object' &&
+    error.cause !== null &&
+    (error.cause as { isFormatError?: unknown }).isFormatError === true
+  );
+}
+
 export class OpenAICompatibleProvider implements LLMProvider {
+  private readonly client: OpenAI;
+
   constructor(private readonly config: LLMProviderConfig) {
     if (!config.apiKey) {
       throw new Error('Missing LLM apiKey');
     }
+    this.client = new OpenAI({
+      apiKey: config.apiKey,
+      baseURL: config.baseUrl ?? 'https://api.deepseek.com',
+      timeout: config.timeoutMs ?? 180_000,
+      maxRetries: 0
+    });
   }
 
   async generateStructured<T = unknown>(input: LLMStructuredInput<T>): Promise<LLMStructuredOutput<T>> {
@@ -168,9 +179,6 @@ export class OpenAICompatibleProvider implements LLMProvider {
       this.config.model ||
       'gpt-4o-mini';
 
-    const baseUrl = (this.config.baseUrl || 'https://api.openai.com/v1').replace(/\/$/, '');
-    const url = `${baseUrl}/chat/completions`;
-
     const schemaName =
       input.schemaName ||
       (input.operation ? `${input.operation.replace(/[^a-zA-Z0-9_]/g, '_')}_response` : 'structured_output');
@@ -179,15 +187,20 @@ export class OpenAICompatibleProvider implements LLMProvider {
       this.config.structuredOutputMode ??
       (this.config.enableJsonSchema !== false ? 'json_schema' : 'json_object');
 
-    const executeRequest = async (mode: LLMStructuredOutputMode): Promise<OpenAICompletionResponse> => {
-      const requestBody: Record<string, unknown> = {
+    const executeRequest = async (mode: LLMStructuredOutputMode) => {
+      const requestBody: DeepSeekChatCompletionParams = {
         model,
         messages: [
-          { role: 'system', content: input.systemPrompt },
+          {
+            role: 'system',
+            content: `${input.systemPrompt}\n\nReturn exactly one JSON object matching the supplied schema. Do not include Markdown, explanations, reasoning, comments, or any text before or after the JSON.`
+          },
           { role: 'user', content: input.userPrompt }
         ],
         temperature: input.temperature ?? 0.2,
-        max_tokens: this.config.maxTokens ?? 8192
+        max_tokens: this.config.maxTokens ?? 8192,
+        stream: false,
+        ...(this.config.reasoningEffort ? { reasoning_effort: this.config.reasoningEffort } : {})
       };
 
       if (this.config.thinkingMode) {
@@ -209,26 +222,8 @@ export class OpenAICompatibleProvider implements LLMProvider {
 
       return withRetry(
         async () => {
-          let response: Response;
-          let rawText: string;
-
           try {
-            response = await fetch(url, {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${this.config.apiKey}`
-              },
-              body: JSON.stringify(requestBody),
-              signal: AbortSignal.timeout(this.config.timeoutMs ?? 180_000)
-            });
-
-            rawText =
-              typeof response.text === 'function'
-                ? await response.text()
-                : typeof (response as any).json === 'function'
-                  ? JSON.stringify(await (response as any).json())
-                  : '';
+            return await this.client.chat.completions.create(requestBody);
           } catch (err: unknown) {
             if (err instanceof AppError) {
               throw err;
@@ -243,6 +238,47 @@ export class OpenAICompatibleProvider implements LLMProvider {
                 cause: err
               });
             }
+            if (err instanceof APIError) {
+              const status = getApiErrorStatus(err) ?? 503;
+              const retryAfterMs = parseRetryAfterHeader(err.headers?.get('retry-after'));
+              if (status === 401 || status === 403) {
+                throw new ProviderError({
+                  provider: 'openai_compatible',
+                  code: 'UNAUTHORIZED',
+                  statusCode: 502,
+                  message: 'LLM provider authentication failed',
+                  retryable: false
+                });
+              }
+              if (status === 429) {
+                throw new ProviderError({
+                  provider: 'openai_compatible',
+                  code: 'PROVIDER_QUOTA_EXCEEDED',
+                  statusCode: 429,
+                  message: 'LLM provider quota exceeded or rate limited',
+                  retryable: true,
+                  retryAfterMs
+                });
+              }
+              if (status >= 500) {
+                throw new ProviderError({
+                  provider: 'openai_compatible',
+                  code: 'AI_UNAVAILABLE',
+                  statusCode: 503,
+                  message: `LLM provider HTTP error: ${status}`,
+                  retryable: true
+                });
+              }
+              const detail = getApiErrorDetail(err);
+              throw new ProviderError({
+                provider: 'openai_compatible',
+                code: 'VALIDATION_ERROR',
+                statusCode: 400,
+                message: detail.message,
+                retryable: false,
+                cause: { isFormatError: detail.isFormatError, detail }
+              });
+            }
             throw new ProviderError({
               provider: 'openai_compatible',
               code: 'AI_UNAVAILABLE',
@@ -250,61 +286,6 @@ export class OpenAICompatibleProvider implements LLMProvider {
               message: 'LLM provider service unavailable',
               retryable: true,
               cause: err
-            });
-          }
-
-          if (!response.ok) {
-            const retryAfterMs = parseRetryAfterHeader(response.headers?.get('Retry-After'));
-            if (response.status === 401 || response.status === 403) {
-              throw new ProviderError({
-                provider: 'openai_compatible',
-                code: 'UNAUTHORIZED',
-                statusCode: 502,
-                message: 'LLM provider authentication failed',
-                retryable: false
-              });
-            }
-            if (response.status === 429) {
-              throw new ProviderError({
-                provider: 'openai_compatible',
-                code: 'PROVIDER_QUOTA_EXCEEDED',
-                statusCode: 429,
-                message: 'LLM provider quota exceeded or rate limited',
-                retryable: true,
-                retryAfterMs
-              });
-            }
-            if (response.status >= 500) {
-              throw new ProviderError({
-                provider: 'openai_compatible',
-                code: 'AI_UNAVAILABLE',
-                statusCode: 503,
-                message: `LLM provider HTTP error: ${response.status}`,
-                retryable: true
-              });
-            }
-
-            const detail = extractSanitizedErrorDetail(rawText, response.status);
-            throw new ProviderError({
-              provider: 'openai_compatible',
-              code: 'VALIDATION_ERROR',
-              statusCode: 400,
-              message: detail.message,
-              retryable: false,
-              cause: { isFormatError: detail.isFormatError, detail, rawText }
-            });
-          }
-
-          try {
-            return JSON.parse(rawText) as OpenAICompletionResponse;
-          } catch (parseErr: unknown) {
-            throw new ProviderError({
-              provider: 'openai_compatible',
-              code: 'AI_INVALID_OUTPUT',
-              statusCode: 502,
-              message: 'Invalid JSON response from LLM provider',
-              retryable: false,
-              cause: parseErr
             });
           }
         },
@@ -315,15 +296,13 @@ export class OpenAICompatibleProvider implements LLMProvider {
       );
     };
 
-    let rawData: OpenAICompletionResponse;
+    let rawData: OpenAI.Chat.Completions.ChatCompletion;
     try {
       rawData = await executeRequest(configuredMode);
     } catch (err: unknown) {
       if (
         configuredMode === 'json_schema' &&
-        err instanceof ProviderError &&
-        err.code === 'VALIDATION_ERROR' &&
-        (err.cause as any)?.isFormatError
+        isFormatFallbackError(err)
       ) {
         // Controlled 1-time fallback to json_object mode
         rawData = await executeRequest('json_object');
@@ -349,6 +328,16 @@ export class OpenAICompatibleProvider implements LLMProvider {
         code: 'AI_INVALID_OUTPUT',
         statusCode: 502,
         message: `LLM model refused request: ${choice.message.refusal}`,
+        retryable: false
+      });
+    }
+
+    if (choice.finish_reason === 'length') {
+      throw new ProviderError({
+        provider: 'openai_compatible',
+        code: 'AI_INVALID_OUTPUT',
+        statusCode: 502,
+        message: 'LLM provider response was truncated by the token limit',
         retryable: false
       });
     }
@@ -388,11 +377,18 @@ export class OpenAICompatibleProvider implements LLMProvider {
         if (isTypeBoxSchema) {
           const isValid = Value.Check(input.schema as TSchema, parsedData);
           if (!isValid) {
+            const errs = [...Value.Errors(input.schema as TSchema, parsedData)];
+            const details = errs
+              .slice(0, 3)
+              .map((e) => `${e.path || '#'}: ${e.message}`)
+              .join('; ');
             throw new ProviderError({
               provider: 'openai_compatible',
               code: 'AI_INVALID_OUTPUT',
               statusCode: 502,
-              message: 'LLM output failed schema validation',
+              message: details
+                ? `LLM output failed schema validation: ${details}`
+                : 'LLM output failed schema validation',
               retryable: false
             });
           }

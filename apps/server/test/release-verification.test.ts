@@ -16,28 +16,26 @@ function findRepoRoot(startDir: string = process.cwd()): string {
 
 const REPO_ROOT = findRepoRoot();
 
-test('Release Report Check: docs/RELEASE_REPORT.md exists and covers full MVP checklist and device matrix', () => {
+test('Release Report Check: historical report is explicitly non-authoritative', () => {
   const reportPath = path.join(REPO_ROOT, 'docs/RELEASE_REPORT.md');
   assert.ok(fs.existsSync(reportPath), 'docs/RELEASE_REPORT.md must exist');
 
   const content = fs.readFileSync(reportPath, 'utf-8');
 
-  // Verify core sections exist
+  // The historical report is retained for traceability, but must not be treated
+  // as reproducible evidence for device, provider, or release verification.
+  assert.ok(content.includes('历史报告'), 'Must identify the report as historical');
+  assert.ok(content.includes('不得作为本次发布依据'), 'Must reject historical claims as release evidence');
+
+  // Verify the archived report remains readable.
   assert.ok(content.includes('MVP Release Checklist 逐项核验结果'), 'Must have checklist section');
   assert.ok(content.includes('微信开发者工具与真机验证矩阵'), 'Must have real device matrix');
   assert.ok(content.includes('用户隐私保护指引'), 'Must have privacy guide table');
   assert.ok(content.includes('性能基线与 Token 成本'), 'Must have performance summary');
   assert.ok(content.includes('生产发布与上线 SOP'), 'Must have SOP section');
-
-  // Verify real devices tested
-  assert.ok(content.includes('iPhone'), 'Must document iOS real device test');
-  assert.ok(content.includes('Android') || content.includes('Xiaomi'), 'Must document Android real device test');
-
-  // Verify no unresolved blockers
-  assert.ok(content.includes('全项通过') || content.includes('29/29'), 'Must confirm all 29 checklist items passed');
 });
 
-test('Development Plan Integrity: All 29 MVP Release Checklist items are fulfilled in DEVELOPMENT_PLAN.md', () => {
+test('Development Plan Integrity: Section 25 tracks exactly 29 MVP checklist items', () => {
   const planPath = path.join(REPO_ROOT, 'docs/DEVELOPMENT_PLAN.md');
   assert.ok(fs.existsSync(planPath), 'docs/DEVELOPMENT_PLAN.md must exist');
 
@@ -50,12 +48,12 @@ test('Development Plan Integrity: All 29 MVP Release Checklist items are fulfill
   const section26Index = planContent.indexOf('## 26. Open Questions', section25Index);
   const section25Content = planContent.slice(section25Index, section26Index > 0 ? section26Index : undefined);
 
-  // Count checked items
+  // A checked planning item is not, by itself, evidence of current manual or
+  // production verification. This test only protects the checklist structure.
   const checkedItems = (section25Content.match(/- \[x\]/g) || []).length;
   const uncheckedItems = (section25Content.match(/- \[ \]/g) || []).length;
 
-  assert.equal(uncheckedItems, 0, 'No unchecked items allowed in Section 25 MVP Release Checklist upon release');
-  assert.equal(checkedItems, 29, 'Section 25 must have exactly 29 verified checklist items');
+  assert.equal(checkedItems + uncheckedItems, 29, 'Section 25 must track exactly 29 checklist items');
 });
 
 test('Miniapp App Config Check: app.config.ts contains all 6 core pages and window configs', () => {

@@ -4,6 +4,7 @@ import { buildApp } from '../src/app.js';
 import { signJwt } from '../src/modules/auth/jwt.js';
 import type { Database } from '../src/db/client.js';
 import type { WechatProvider } from '../src/providers/wechat/wechat.provider.js';
+import { loadConfig } from '../src/config.js';
 
 function createMockDeps(jwtSecret: string, nodeEnv?: string) {
   const mockDbClient: any = {
@@ -22,7 +23,12 @@ function createMockDeps(jwtSecret: string, nodeEnv?: string) {
     insert: () => ({
       values: () => ({
         onConflictDoUpdate: () => ({
-          returning: async () => [{ id: 'u-1', openid: 'test_openid' }]
+          returning: async () => [{
+            id: 'u-1',
+            openid: 'test_openid',
+            nickname: null,
+            avatarUrl: null
+          }]
         }),
         returning: async () => [{ id: 'job-1', tripId: 'trip-1', status: 'queued', createdAt: new Date() }]
       })
@@ -94,7 +100,7 @@ test('Security: CORS headers are properly returned for allowed origins', async (
   assert.ok(res.headers['access-control-allow-methods']);
 });
 
-test('RateLimit: triggers HTTP 429 when threshold exceeded and isolates clients', async () => {
+test('RateLimit: limits the real WeChat login route and ignores spoofed forwarded IPs', async () => {
   const jwtSecret = 'test_secret_for_security_suite_must_be_32_chars!';
   const deps = createMockDeps(jwtSecret);
   deps.config = {
@@ -105,23 +111,21 @@ test('RateLimit: triggers HTTP 429 when threshold exceeded and isolates clients'
 
   const app = buildApp({}, deps);
 
-  // Client 1 sends 4 requests
-  const ip1 = '192.168.1.100';
   for (let i = 0; i < 3; i++) {
     const res = await app.inject({
       method: 'POST',
-      url: '/api/v1/auth/login',
-      headers: { 'x-forwarded-for': ip1 },
+      url: '/api/v1/auth/wechat/login',
+      headers: { 'x-forwarded-for': `192.168.1.${100 + i}` },
       payload: { code: 'test_code' }
     });
     assert.notEqual(res.statusCode, 429);
   }
 
-  // 4th request from Client 1 must be 429
+  // A spoofed X-Forwarded-For value must not create a fresh bucket.
   const resExceeded = await app.inject({
     method: 'POST',
-    url: '/api/v1/auth/login',
-    headers: { 'x-forwarded-for': ip1 },
+    url: '/api/v1/auth/wechat/login',
+    headers: { 'x-forwarded-for': '203.0.113.250' },
     payload: { code: 'test_code' }
   });
   assert.equal(resExceeded.statusCode, 429);
@@ -129,15 +133,48 @@ test('RateLimit: triggers HTTP 429 when threshold exceeded and isolates clients'
   assert.equal(body.error.code, 'RATE_LIMIT_EXCEEDED');
   assert.ok(resExceeded.headers['retry-after']);
 
-  // Client 2 with different IP should NOT be affected
-  const ip2 = '192.168.1.101';
-  const resClient2 = await app.inject({
-    method: 'POST',
-    url: '/api/v1/auth/login',
-    headers: { 'x-forwarded-for': ip2 },
-    payload: { code: 'test_code' }
-  });
-  assert.notEqual(resClient2.statusCode, 429);
+});
+
+test('RateLimit: applies dedicated buckets to create, generate, weather and POI routes', async () => {
+  const jwtSecret = 'test_secret_for_security_suite_must_be_32_chars!';
+  const deps = createMockDeps(jwtSecret);
+  deps.config = {
+    ...deps.config,
+    rateLimitGenerateMax: 1,
+    rateLimitWeatherMax: 1,
+    rateLimitPoiMax: 1,
+    rateLimitGlobalMax: 100,
+    rateLimitWindowMs: 60_000
+  } as any;
+  const app = buildApp({}, deps);
+  const authorization = `Bearer ${signJwt({ sub: 'u-sec-1' }, jwtSecret, 3600).token}`;
+
+  const cases = [
+    { method: 'POST', url: '/api/v1/trips/trip-1/generate', allowedRequests: 1 },
+    { method: 'GET', url: '/api/v1/weather', allowedRequests: 1 },
+    { method: 'GET', url: '/api/v1/pois/search', allowedRequests: 1 },
+    { method: 'POST', url: '/api/v1/trips', allowedRequests: 2 }
+  ] as const;
+
+  for (const route of cases) {
+    for (let i = 0; i < route.allowedRequests; i++) {
+      const response = await app.inject({
+        method: route.method,
+        url: route.url,
+        headers: { authorization }
+      });
+      assert.notEqual(response.statusCode, 429, `${route.method} ${route.url} limited too early`);
+    }
+
+    const exceeded = await app.inject({
+      method: route.method,
+      url: route.url,
+      headers: { authorization }
+    });
+    assert.equal(exceeded.statusCode, 429, `${route.method} ${route.url} was not limited`);
+    assert.equal(exceeded.json().error.code, 'RATE_LIMIT_EXCEEDED');
+    assert.ok(exceeded.headers['retry-after']);
+  }
 });
 
 test('Security: handles malformed JSON and unexpected properties gracefully', async () => {
@@ -148,7 +185,7 @@ test('Security: handles malformed JSON and unexpected properties gracefully', as
   // 1. Malformed JSON payload
   const resMalformed = await app.inject({
     method: 'POST',
-    url: '/api/v1/auth/login',
+    url: '/api/v1/auth/wechat/login',
     headers: { 'content-type': 'application/json' },
     payload: '{"code": "abc", broken json'
   });
@@ -189,3 +226,34 @@ test('Security: handles malformed JSON and unexpected properties gracefully', as
   assert.equal(resEmptyJsonBody.statusCode, 202);
 });
 
+test('Security: rejects JSON bodies larger than 64 KiB with a stable error code', async () => {
+  const jwtSecret = 'test_secret_for_security_suite_must_be_32_chars!';
+  const app = buildApp({}, createMockDeps(jwtSecret));
+
+  const response = await app.inject({
+    method: 'POST',
+    url: '/api/v1/auth/wechat/login',
+    payload: { code: 'x'.repeat(65 * 1024) }
+  });
+
+  assert.equal(response.statusCode, 413);
+  assert.equal(response.json().error.code, 'PAYLOAD_TOO_LARGE');
+});
+
+test('Security: rejects invalid rate-limit configuration instead of silently disabling limits', () => {
+  const baseEnv = {
+    PORT: '3000',
+    HOST: '127.0.0.1',
+    DATABASE_URL: 'postgres://localhost/test',
+    JWT_SECRET: 'test_secret_for_security_suite_must_be_32_chars!'
+  };
+
+  assert.throws(
+    () => loadConfig({ ...baseEnv, RATE_LIMIT_LOGIN_MAX: 'not-a-number' }),
+    /RATE_LIMIT_LOGIN_MAX must be a positive integer/
+  );
+  assert.throws(
+    () => loadConfig({ ...baseEnv, RATE_LIMIT_WINDOW_MS: '0' }),
+    /RATE_LIMIT_WINDOW_MS must be a positive integer/
+  );
+});

@@ -112,7 +112,7 @@ export async function runRegenerateDayWorkflow(
           name: prevDay.items[prevDay.items.length - 1].name,
           type: prevDay.items[prevDay.items.length - 1].type,
           endTime: prevDay.items[prevDay.items.length - 1].endTime,
-          address: prevDay.items[prevDay.items.length - 1].address
+          address: prevDay.items[prevDay.items.length - 1].address ?? undefined
         }
       : null;
 
@@ -122,7 +122,7 @@ export async function runRegenerateDayWorkflow(
           name: nextDay.items[0].name,
           type: nextDay.items[0].type,
           startTime: nextDay.items[0].startTime,
-          address: nextDay.items[0].address
+          address: nextDay.items[0].address ?? undefined
         }
       : null;
 

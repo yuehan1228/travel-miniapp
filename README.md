@@ -54,9 +54,9 @@ travel-miniapp/
 - **PostgreSQL**: 16.x 或兼容版本
 
 ### 3.2 环境配置与 Secret 管理
-1. 复制环境变量模板：
+1. 本地直接运行服务端时，复制服务端环境变量模板：
    ```sh
-   cp .env.example .env
+   cp apps/server/.env.example apps/server/.env
    ```
 2. 在 `.env` 中按需配置数据库连接与各服务凭证：
    - `DATABASE_URL`：PostgreSQL 数据库连接字符串
@@ -73,20 +73,19 @@ travel-miniapp/
 # 安装依赖
 pnpm install
 
-# 执行后端数据库迁移
-cd apps/server && pnpm db:migrate
+# 执行后端数据库迁移（读取 apps/server/.env）
+pnpm --dir apps/server run db:migrate
 ```
 
 ### 3.4 启动与构建
 ```sh
-# 后端服务开发模式
-cd apps/server && pnpm dev
+# 后端服务本地运行（当前未提供 watch/dev 脚本）
+pnpm --dir apps/server run build
+pnpm --dir apps/server run start
 
 # 小程序端编译为微信小程序包 (并在微信开发者工具中打开 apps/miniapp/dist)
-cd apps/miniapp && pnpm dev
+pnpm --dir apps/miniapp run dev
 ```
-
----
 
 ---
 
@@ -125,7 +124,7 @@ docker build -f apps/server/Dockerfile -t travel-miniapp-server:latest .
 docker compose --env-file .env up -d
 ```
 
-- **生产部署与运维指南**（含无停机滚动更新、回滚与灾备）：详见 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)
+- **生产部署与运维指南**（含受控版本切换、回滚与灾备）：详见 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)
 
 ---
 
@@ -136,4 +135,3 @@ docker compose --env-file .env up -d
 - **用户隐私与数据收集**：详见 [docs/PRIVACY.md](docs/PRIVACY.md)
 - **第三方数据源授权与展示条款**：详见 [docs/THIRD_PARTY_DATA.md](docs/THIRD_PARTY_DATA.md)
 - **开发与执行规划**：详见 [docs/DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md)
-

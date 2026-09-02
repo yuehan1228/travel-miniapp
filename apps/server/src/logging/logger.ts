@@ -18,7 +18,8 @@ export const SENSITIVE_KEYS = new Set([
   'additionalrequirements',
   'sessionkey',
   'session_key',
-  'wechatappsecret'
+  'wechatappsecret',
+  'sharetoken'
 ]);
 
 /**
@@ -34,7 +35,10 @@ export function maskSensitiveData<T>(data: T): T {
     if (data.toLowerCase().startsWith('bearer ')) {
       return '[REDACTED_BEARER_TOKEN]' as unknown as T;
     }
-    return data;
+    return data.replace(
+      /([?&](?:code|token|shareToken|access_token|apiKey|secret)=)[^&#]*/gi,
+      '$1[REDACTED]'
+    ) as unknown as T;
   }
 
   if (Array.isArray(data)) {
@@ -47,10 +51,8 @@ export function maskSensitiveData<T>(data: T): T {
       const normalizedKey = key.toLowerCase().replace(/[^a-z0-9]/g, '');
       if (SENSITIVE_KEYS.has(normalizedKey)) {
         sanitized[key] = '[REDACTED]';
-      } else if (typeof value === 'object' && value !== null) {
-        sanitized[key] = maskSensitiveData(value);
       } else {
-        sanitized[key] = value;
+        sanitized[key] = maskSensitiveData(value);
       }
     }
     return sanitized as T;
@@ -73,4 +75,3 @@ export function hashPayload(payload: unknown): string {
 export function generateTraceId(): string {
   return randomUUID();
 }
-

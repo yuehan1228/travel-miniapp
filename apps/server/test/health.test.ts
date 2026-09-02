@@ -55,3 +55,19 @@ test('missing or invalid server configuration fails safely', () => {
     /Missing required configuration: JWT_SECRET/
   );
 });
+
+test('weather config: defaults to the available 30-day forecast and validates overrides', () => {
+  const baseEnv = {
+    PORT: '3000',
+    HOST: '127.0.0.1',
+    DATABASE_URL: 'postgres://localhost/test',
+    JWT_SECRET: 'a_very_long_jwt_secret_key_that_is_at_least_32_characters!'
+  };
+
+  assert.equal(loadConfig(baseEnv).qweatherForecastDays, 30);
+  assert.equal(loadConfig({ ...baseEnv, QWEATHER_FORECAST_DAYS: '7' }).qweatherForecastDays, 7);
+  assert.throws(
+    () => loadConfig({ ...baseEnv, QWEATHER_FORECAST_DAYS: '8' }),
+    /QWEATHER_FORECAST_DAYS must be one of 3, 7, 10, 15, or 30/
+  );
+});

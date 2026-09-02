@@ -88,6 +88,8 @@ test('Docker Compose: Staging orchestration specification', () => {
   assert.ok(content.includes('service_healthy'), 'Server must depend on postgres being healthy');
   assert.ok(content.includes('DATABASE_URL:'), 'Must inject DATABASE_URL');
   assert.ok(content.includes('JWT_SECRET:'), 'Must inject JWT_SECRET');
+  assert.ok(content.includes('QWEATHER_API_HOST:'), 'Must inject QWEATHER_API_HOST');
+  assert.ok(content.includes('QWEATHER_FORECAST_DAYS:'), 'Must inject QWEATHER_FORECAST_DAYS');
 });
 
 test('Deployment Documentation: docs/DEPLOYMENT.md completeness', () => {

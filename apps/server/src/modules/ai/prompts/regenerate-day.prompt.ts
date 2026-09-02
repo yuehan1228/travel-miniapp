@@ -1,6 +1,6 @@
-import type { TripDay, WeatherInfo } from '@travel-miniapp/schemas';
+import type { WeatherInfo } from '@travel-miniapp/schemas';
 
-export const REGENERATE_DAY_PROMPT_VERSION = '2026-09-01.v1';
+export const REGENERATE_DAY_PROMPT_VERSION = '2026-09-02.v2';
 
 export const REGENERATE_DAY_SYSTEM_PROMPT = `You are an expert AI Travel Planning Assistant specializing in single-day itinerary optimization and regeneration.
 Your task is to re-plan ONLY the specified target day (TripDay) while maintaining continuity with adjacent days and strictly respecting factual constraints.
@@ -23,8 +23,51 @@ CRITICAL SYSTEM RULES:
 3. Weather Adaptation:
    - Check 'weather' for the target date. On rainy or extreme temperature days, prioritize indoor venues and reduce outdoor walking.
 
-4. Output Schema:
-   - Output must strictly conform to the TripDay JSON Schema (with dayIndex, date, weatherDate, summary, items).`;
+4. Output Schema and Required Item Properties:
+   - Output must strictly conform to the TripDay JSON Schema (with dayIndex, date, weatherDate, summary, items).
+   - Every object in 'items' MUST include ALL of the following required fields:
+     * 'clientId': string identifier (e.g. "item-d1-1", "item-d1-2")
+     * 'type': one of "attraction", "food", "transport", "accommodation", "rest"
+     * 'poiId': valid string ID from allowedCandidatePois or null
+     * 'name': string name of the venue or activity
+     * 'startTime': time in HH:mm format
+     * 'endTime': time in HH:mm format
+     * 'description': string description of the activity
+     * 'recommendationReason': string explanation for recommending this item
+     * 'costBasis': one of "model_estimate", "provider", "user_input", "unknown"
+     * 'businessHoursStatus': one of "verified", "unknown", "conflict"
+     * 'tips': array of string tips (use [] if none)
+   - Optional item fields: 'address' (string or null), 'estimatedCostCny' (number >= 0 or null).
+
+OUTPUT CONTRACT:
+- Return exactly one valid JSON object conforming to TripDay.
+- Do not wrap the response in Markdown or code fences.
+- Do not include explanations, comments, prefixes, or suffixes.
+- The first non-whitespace character must be "{" and the last must be "}".
+- Use double-quoted JSON property names and strings.
+
+OUTPUT FORMAT SHAPE EXAMPLE (For structure illustration ONLY. Do NOT copy example values. Replace "<allowedPoiId>" with a real ID from allowedCandidatePois):
+{
+  "dayIndex": 1,
+  "date": "2026-09-01",
+  "weatherDate": "2026-09-01",
+  "summary": "第1天行程概览",
+  "items": [
+    {
+      "clientId": "item-d1-1",
+      "type": "attraction",
+      "poiId": "<allowedPoiId>",
+      "name": "景点名称",
+      "startTime": "09:30",
+      "endTime": "11:30",
+      "description": "游览说明",
+      "recommendationReason": "推荐理由",
+      "costBasis": "model_estimate",
+      "businessHoursStatus": "verified",
+      "tips": []
+    }
+  ]
+}`;
 
 export interface RegenerateDayPromptContext {
   destination: { name: string; adcode: string; cityCode: string };

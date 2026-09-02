@@ -91,6 +91,15 @@ function safeTags(type?: string): string[] {
   return type.split(';').map((t) => t.trim()).filter(Boolean);
 }
 
+function normalizeApiHost(host?: string, defaultHost = 'https://restapi.amap.com'): string {
+  if (!host || !host.trim()) return defaultHost;
+  const trimmed = host.trim();
+  const withProtocol = trimmed.startsWith('http://') || trimmed.startsWith('https://')
+    ? trimmed
+    : `https://${trimmed}`;
+  return withProtocol.replace(/\/$/, '');
+}
+
 export class AMapProvider implements MapProvider {
   private readonly apiHost: string;
   private readonly timeoutMs: number;
@@ -99,7 +108,7 @@ export class AMapProvider implements MapProvider {
     if (!config.apiKey) {
       throw new Error('Missing AMap apiKey');
     }
-    this.apiHost = (config.apiHost ?? 'https://restapi.amap.com').replace(/\/$/, '');
+    this.apiHost = normalizeApiHost(config.apiHost);
     this.timeoutMs = config.timeoutMs ?? 5_000;
   }
 

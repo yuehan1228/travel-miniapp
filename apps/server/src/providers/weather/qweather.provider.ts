@@ -1,4 +1,4 @@
-import type { GeoPoint, WeatherInfo } from '@travel-miniapp/schemas';
+import type { WeatherInfo } from '@travel-miniapp/schemas';
 import { AppError } from '../../errors.js';
 import { ProviderError } from '../provider-error.js';
 import { parseRetryAfterHeader, withRetry, type RetryOptions } from '../retry.js';
@@ -17,21 +17,32 @@ export interface QWeatherProviderConfig {
   retryOptions?: RetryOptions;
 }
 
+function normalizeApiHost(host?: string, defaultHost = 'https://devapi.qweather.com'): string {
+  if (!host || !host.trim()) return defaultHost;
+  const trimmed = host.trim();
+  const withProtocol = trimmed.startsWith('http://') || trimmed.startsWith('https://')
+    ? trimmed
+    : `https://${trimmed}`;
+  return withProtocol.replace(/\/$/, '');
+}
+
 export class QWeatherProvider implements WeatherProvider {
+  private readonly apiHost: string;
+
   constructor(private readonly config: QWeatherProviderConfig) {
     if (!config.apiKey) {
       throw new Error('Missing QWeather apiKey');
     }
+    this.apiHost = normalizeApiHost(config.apiHost);
   }
 
   async getForecast(input: WeatherForecastInput): Promise<WeatherResult> {
     const { location, startDate, endDate } = input;
     const days = this.config.forecastDays ?? 7;
-    const apiHost = (this.config.apiHost ?? 'https://devapi.qweather.com').replace(/\/$/, '');
     
     // QWeather accepts longitude,latitude with up to 2 decimals
     const locationParam = `${location.longitude.toFixed(2)},${location.latitude.toFixed(2)}`;
-    const url = new URL(`/v7/weather/${days}d`, apiHost);
+    const url = new URL(`/v7/weather/${days}d`, this.apiHost);
     url.searchParams.set('location', locationParam);
     url.searchParams.set('key', this.config.apiKey);
 

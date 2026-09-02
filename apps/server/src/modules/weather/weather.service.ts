@@ -175,7 +175,9 @@ export class WeatherService {
       );
 
       for (const record of cachedRecords) {
-        resultMap.set(record.weatherDate, record.payload);
+        if (record.weatherType === 'forecast' || !resultMap.has(record.weatherDate)) {
+          resultMap.set(record.weatherDate, record.payload);
+        }
       }
     }
 
@@ -247,7 +249,7 @@ export class WeatherService {
           weatherDate: date,
           weatherType: 'forecast',
           payload: forecastItem,
-          sourceUpdatedAt: new Date(forecastItem.sourceUpdatedAt),
+          sourceUpdatedAt: new Date(forecastItem.sourceUpdatedAt ?? now),
           fetchedAt: now,
           expiresAt: new Date(now.getTime() + this.forecastTtlMinutes * 60 * 1000)
         });

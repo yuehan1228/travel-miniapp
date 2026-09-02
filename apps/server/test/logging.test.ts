@@ -172,6 +172,8 @@ test('logging: maskSensitiveData redacts tokens, openids, codes, prompts, and ap
     password: 'my-strong-password',
     authorization: 'Bearer eyJhbGciOi...',
     cookie: 'session=12345',
+    shareToken: 'private-share-token',
+    requestUrl: '/api/v1/trips/trip-1?shareToken=private-share-token&view=detail',
     prompt: 'You are an AI assistant...',
     additionalRequirements: '不要吃辣，带老人出行',
     nested: {
@@ -195,6 +197,9 @@ test('logging: maskSensitiveData redacts tokens, openids, codes, prompts, and ap
   assert.equal(sanitized.password, '[REDACTED]');
   assert.equal(sanitized.authorization, '[REDACTED]');
   assert.equal(sanitized.cookie, '[REDACTED]');
+  assert.equal(sanitized.shareToken, '[REDACTED]');
+  assert.equal(sanitized.requestUrl.includes('private-share-token'), false);
+  assert.equal(sanitized.requestUrl.includes('view=detail'), true);
   assert.equal(sanitized.prompt, '[REDACTED]');
   assert.equal(sanitized.additionalRequirements, '[REDACTED]');
   assert.equal(sanitized.nested.api_key, '[REDACTED]');
@@ -389,4 +394,3 @@ test('logging: health endpoints return requestId without leaking database connec
 
   await app.close();
 });
-

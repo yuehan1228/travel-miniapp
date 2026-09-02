@@ -68,33 +68,33 @@ export const BudgetTierSchema = Type.Union([
 
 export const AccommodationSuggestionSchema = Type.Object({
   areaName: Type.String({ minLength: 1 }),
-  anchorPoi: Type.Optional(Type.String()),
-  location: Type.Optional(GeoPointSchema),
-  targetCrowd: Type.Optional(Type.String()),
-  transportNote: Type.Optional(Type.String()),
-  budgetTier: Type.Optional(BudgetTierSchema),
+  anchorPoi: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+  location: Type.Optional(Type.Union([GeoPointSchema, Type.Null()])),
+  targetCrowd: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+  transportNote: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+  budgetTier: Type.Optional(Type.Union([BudgetTierSchema, Type.Null()])),
   recommendedReason: Type.String({ minLength: 1 })
 }, { additionalProperties: false });
 
 export const BudgetCategoryItemSchema = Type.Object({
   category: Type.String({ minLength: 1 }),
   estimatedCostCny: Type.Number({ minimum: 0 }),
-  description: Type.Optional(Type.String())
+  description: Type.Optional(Type.Union([Type.String(), Type.Null()]))
 }, { additionalProperties: false });
 
 export const BudgetSummarySchema = Type.Object({
   totalEstimatedCny: Type.Number({ minimum: 0 }),
   currency: Type.Literal('CNY'),
-  perPersonEstimatedCny: Type.Optional(Type.Number({ minimum: 0 })),
+  perPersonEstimatedCny: Type.Optional(Type.Union([Type.Number({ minimum: 0 }), Type.Null()])),
   categories: Type.Array(BudgetCategoryItemSchema),
-  notes: Type.Optional(Type.Array(Type.String()))
+  notes: Type.Optional(Type.Union([Type.Array(Type.String()), Type.Null()]))
 }, { additionalProperties: false });
 
 export const TransportationSuggestionSchema = Type.Object({
   type: Type.String({ minLength: 1 }),
   title: Type.String({ minLength: 1 }),
   description: Type.String({ minLength: 1 }),
-  tips: Type.Optional(Type.Array(Type.String()))
+  tips: Type.Optional(Type.Union([Type.Array(Type.String()), Type.Null()]))
 }, { additionalProperties: false });
 
 export const DATA_NOTICE_TYPES = [
@@ -119,25 +119,25 @@ export const DataNoticeSchema = Type.Object({
   type: DataNoticeTypeSchema,
   title: Type.String({ minLength: 1 }),
   message: Type.String({ minLength: 1 }),
-  affectedDates: Type.Optional(Type.Array(DateStringSchema)),
-  itemClientIds: Type.Optional(Type.Array(Type.String()))
+  affectedDates: Type.Optional(Type.Union([Type.Array(DateStringSchema), Type.Null()])),
+  itemClientIds: Type.Optional(Type.Union([Type.Array(Type.String()), Type.Null()]))
 }, { additionalProperties: false });
 
 export const TripItemSchema = Type.Object({
   clientId: Type.String({ minLength: 1 }),
   type: TripItemTypeSchema,
-  poiId: Type.Optional(Type.String({ minLength: 1 })),
+  poiId: Type.Optional(Type.Union([Type.String({ minLength: 1 }), Type.Null()])),
   name: Type.String({ minLength: 1 }),
   startTime: TimeStringSchema,
   endTime: TimeStringSchema,
   description: Type.String(),
   recommendationReason: Type.String({ minLength: 1 }),
-  address: Type.Optional(Type.String()),
-  location: Type.Optional(GeoPointSchema),
-  estimatedCostCny: Type.Optional(Type.Number({ minimum: 0 })),
+  address: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+  location: Type.Optional(Type.Union([GeoPointSchema, Type.Null()])),
+  estimatedCostCny: Type.Optional(Type.Union([Type.Number({ minimum: 0 }), Type.Null()])),
   costBasis: CostBasisSchema,
   businessHoursStatus: BusinessHoursStatusSchema,
-  transportToNext: Type.Optional(RouteLegSchema),
+  transportToNext: Type.Optional(Type.Union([RouteLegSchema, Type.Null()])),
   tips: Type.Array(Type.String())
 }, { additionalProperties: false });
 

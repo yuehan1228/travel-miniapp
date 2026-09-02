@@ -293,11 +293,7 @@ test('buildTripRepairPrompt: formats structured error list, context, and draft p
   const { systemPrompt, userPrompt, promptVersion } = buildTripRepairPrompt(
     {
       promptVersion: '2026-08-31.v1',
-      destination: {
-        name: mockDestination.name,
-        adcode: mockDestination.adcode,
-        cityCode: mockDestination.cityCode
-      },
+      destination: mockDestination,
       tripWindow: {
         startDate: '2026-09-01',
         endDate: '2026-09-01',

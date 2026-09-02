@@ -245,6 +245,50 @@ test('withRetry: stops after maxRetries and does not cause infinite loop', async
 // 3. Provider Integration & Error Classifications
 // ============================================================================
 
+test('Providers: normalizes apiHost without https prefix or with trailing slash', async () => {
+  const originalFetch = globalThis.fetch;
+  let requestedUrl = '';
+
+  globalThis.fetch = (async (url: string) => {
+    requestedUrl = url;
+    return {
+      ok: true,
+      status: 200,
+      headers: new Headers(),
+      json: async () => ({
+        code: '200',
+        updateTime: '2026-09-02T08:00+08:00',
+        daily: [
+          {
+            fxDate: '2026-09-02',
+            tempMax: '30',
+            tempMin: '20',
+            textDay: '晴',
+            textNight: '晴'
+          }
+        ]
+      })
+    } as any;
+  }) as any;
+
+  try {
+    const qweather = new QWeatherProvider({
+      apiKey: 'test_key',
+      apiHost: 'm77mdc57gq.re.qweatherapi.com'
+    });
+
+    await qweather.getForecast({
+      location: { latitude: 30.65, longitude: 104.06 },
+      startDate: '2026-09-02',
+      endDate: '2026-09-02'
+    });
+
+    assert.ok(requestedUrl.startsWith('https://m77mdc57gq.re.qweatherapi.com/v7/weather/7d'));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('QWeatherProvider: retries transient 500 and recovers on 2nd attempt', async () => {
   const originalFetch = globalThis.fetch;
   let fetchAttempts = 0;
@@ -360,22 +404,18 @@ test('OpenAICompatibleProvider: retries transient 429 rate limit with Retry-Afte
     if (fetchAttempts === 1) {
       const headers = new Headers();
       headers.set('Retry-After', '1');
-      return {
-        ok: false,
+      return new Response(JSON.stringify({ error: { message: 'rate limit' } }), {
         status: 429,
-        headers,
-        json: async () => ({ error: 'rate limit' })
-      } as any;
+        headers
+      });
     }
-    return {
-      ok: true,
-      status: 200,
-      headers: new Headers(),
-      json: async () => ({
+    return new Response(
+      JSON.stringify({
         choices: [{ message: { content: JSON.stringify({ summary: 'ok plan' }) } }],
         usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 }
-      })
-    } as any;
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
   }) as any;
 
   try {
@@ -695,4 +735,3 @@ test('hydrateTripPlanFacts: emits all Section 19 degradation DataNotices', () =>
   assert.ok(noticeTypes.includes('business_hours_unverified'), 'Must include unverified business hours notice');
   assert.ok(noticeTypes.includes('poi_data_stale'), 'Must include stale POI data notice');
 });
-

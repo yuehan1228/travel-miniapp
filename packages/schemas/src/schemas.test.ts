@@ -27,6 +27,7 @@ import {
   BudgetTierSchema,
   BusinessHoursStatusSchema,
   CostBasisSchema,
+  DataNoticeSchema,
   DataNoticeTypeSchema,
   TripItemSchema,
   TripItemTypeSchema,
@@ -115,6 +116,16 @@ test('shared schemas reject invalid enums and extra properties', () => {
     confidenceNote: '7日精准预报'
   };
   assert.equal(Value.Check(WeatherInfoSchema, validWeather), true);
+  // Partial weather (such as LLM generation or simplified weather) is valid
+  assert.equal(
+    Value.Check(WeatherInfoSchema, {
+      date: '2026-09-01',
+      weatherType: 'forecast',
+      condition: '多云',
+      tempRange: '20°C ~ 28°C'
+    }),
+    true
+  );
   assert.equal(Value.Check(WeatherInfoSchema, { ...validWeather, date: 'invalid-date' }), false);
   assert.equal(Value.Check(WeatherInfoSchema, { ...validWeather, weatherType: 'ai_estimated' }), false);
   assert.equal(Value.Check(WeatherInfoSchema, { ...validWeather, humidity: 80 }), false);
@@ -456,13 +467,36 @@ test('TripPlan JSON Schema: validate full plan fixture, sub-schemas, enums, form
   assert.equal(Value.Check(DataNoticeTypeSchema, 'other'), true);
   assert.equal(Value.Check(DataNoticeTypeSchema, 'unsupported_notice'), false);
 
-  // 6. Time and negative amount validation
+  // 6. Time and negative amount validation, plus null optional fields
   const validItem = validPlan.days[0].items[0];
   assert.equal(Value.Check(TripItemSchema, validItem), true);
+  // poiId: null, address: null, location: null, transportToNext: null are all valid
+  assert.equal(
+    Value.Check(TripItemSchema, {
+      ...validItem,
+      poiId: null,
+      address: null,
+      location: null,
+      transportToNext: null
+    }),
+    true
+  );
   assert.equal(Value.Check(TripItemSchema, { ...validItem, startTime: '9:00' }), false, 'Rejects non-padded time');
   assert.equal(Value.Check(TripItemSchema, { ...validItem, startTime: '24:00' }), false, 'Rejects hour >= 24');
   assert.equal(Value.Check(TripItemSchema, { ...validItem, endTime: '12:60' }), false, 'Rejects minute >= 60');
   assert.equal(Value.Check(TripItemSchema, { ...validItem, estimatedCostCny: -10 }), false, 'Rejects negative cost');
+
+  // dataNotices validation with optional nulls
+  assert.equal(
+    Value.Check(DataNoticeSchema, {
+      type: 'other',
+      title: '出行提示',
+      message: '天气多变请备雨具',
+      affectedDates: null,
+      itemClientIds: null
+    }),
+    true
+  );
 
   // 7. Budget summary validation
   assert.equal(Value.Check(BudgetSummarySchema, validPlan.budget), true);

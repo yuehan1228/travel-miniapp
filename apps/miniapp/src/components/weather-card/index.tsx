@@ -72,7 +72,7 @@ export function WeatherCard({ weather, showDate = false }: WeatherCardProps) {
       ) : (
         <View className="weather-unavailable-box">
           <Text className="weather-unavailable-text">
-            该日期超出常规预报且暂无合法气候统计，请临近出发前关注最新预报
+            {weather.confidenceNote || '暂无实时天气预报，请临近出行前关注最新天气'}
           </Text>
         </View>
       )}

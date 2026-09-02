@@ -40,8 +40,8 @@ function computeDateForDay(startDate: string, offsetDays: number): string {
 
 function findRouteLeg(
   routeLegs: Map<string, RouteLeg> | Record<string, RouteLeg> | undefined,
-  originPoiId?: string,
-  destPoiId?: string
+  originPoiId?: string | null,
+  destPoiId?: string | null
 ): RouteLeg | undefined {
   if (!routeLegs || !originPoiId || !destPoiId) return undefined;
   const key = `${originPoiId}->${destPoiId}`;
@@ -204,10 +204,19 @@ export function hydrateTripPlanFacts(input: FactHydrationInput): FactHydrationRe
   };
 
   // 3. 数据提示 (根据第 19 节异常与降级规则生成标准化 DataNotice)
-  const dataNotices: DataNotice[] = [...(rawPlan.dataNotices || [])];
+  const dataNotices: DataNotice[] = (rawPlan.dataNotices || []).map((n) => {
+    if (typeof n === 'string') {
+      return {
+        type: 'other' as const,
+        title: '出行提示',
+        message: n
+      };
+    }
+    return n;
+  });
 
   const hasClimateReference = weatherList.some((w) => w.weatherType === 'climate_reference');
-  if (hasClimateReference && !dataNotices.some((n) => n.type === 'weather_climate_reference')) {
+  if (hasClimateReference && !dataNotices.some((n) => typeof n === 'object' && n.type === 'weather_climate_reference')) {
     dataNotices.push({
       type: 'weather_climate_reference',
       title: '常年气候参考提示',

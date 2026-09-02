@@ -147,8 +147,7 @@ export async function runTripGenerationWorkflow(
     weatherList = await weatherService.getWeather({
       location: destination.location,
       startDate: startDateStr,
-      endDate: endDateStr,
-      locationKey: destination.adcode
+      endDate: endDateStr
     });
   } catch {
     // 天气查询优雅降级为空

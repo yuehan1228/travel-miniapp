@@ -622,8 +622,8 @@ test('E2E Validation Failure: Invalid input dates and lengths are rejected with 
     headers: { authorization: token },
     payload: {
       destination: '四川省成都市',
-      startDate: '2026-09-01',
-      endDate: '2026-09-20', // 20 days > 10 days limit
+      startDate: '2026-10-01',
+      endDate: '2026-10-20', // 20 days > 10 days limit
       peopleCount: 2,
       preferences: ['culture'],
       pace: 'normal',

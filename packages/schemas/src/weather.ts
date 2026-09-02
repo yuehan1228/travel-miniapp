@@ -11,14 +11,15 @@ export const WeatherInfoSchema = Type.Object({
   date: DateStringSchema,
   weatherType: WeatherTypeSchema,
   condition: Type.String({ minLength: 1 }),
-  tempMinC: Type.Union([Type.Number(), Type.Null()]),
-  tempMaxC: Type.Union([Type.Number(), Type.Null()]),
-  precipitationMm: Type.Union([Type.Number(), Type.Null()]),
-  windScale: Type.Union([Type.String(), Type.Null()]),
-  airQuality: Type.Union([Type.String(), Type.Null()]),
-  sourceName: Type.String({ minLength: 1 }),
-  sourceUpdatedAt: Type.String(),
-  confidenceNote: Type.Union([Type.String(), Type.Null()])
+  tempMinC: Type.Optional(Type.Union([Type.Number(), Type.Null()])),
+  tempMaxC: Type.Optional(Type.Union([Type.Number(), Type.Null()])),
+  precipitationMm: Type.Optional(Type.Union([Type.Number(), Type.Null()])),
+  windScale: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+  airQuality: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+  sourceName: Type.Optional(Type.String({ minLength: 1 })),
+  sourceUpdatedAt: Type.Optional(Type.String()),
+  confidenceNote: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+  tempRange: Type.Optional(Type.String())
 }, { additionalProperties: false });
 
 export const GetWeatherQuerySchema = Type.Object({

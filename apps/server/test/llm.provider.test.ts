@@ -34,6 +34,7 @@ test('LLM config: rejects invalid LLM runtime options and accepts valid values',
   assert.equal(cfgDefault.llmMaxRetries, undefined);
   assert.equal(cfgDefault.llmMaxTokens, undefined);
   assert.equal(cfgDefault.llmThinkingMode, undefined);
+  assert.equal(cfgDefault.llmReasoningEffort, undefined);
 
   // Valid explicit configs
   const cfgValid = loadConfig({
@@ -42,13 +43,15 @@ test('LLM config: rejects invalid LLM runtime options and accepts valid values',
     LLM_TIMEOUT_MS: '180000',
     LLM_MAX_RETRIES: '1',
     LLM_MAX_TOKENS: '8192',
-    LLM_THINKING_MODE: 'disabled'
+    LLM_THINKING_MODE: 'disabled',
+    LLM_REASONING_EFFORT: 'high'
   });
   assert.equal(cfgValid.llmStructuredOutputMode, 'json_object');
   assert.equal(cfgValid.llmTimeoutMs, 180000);
   assert.equal(cfgValid.llmMaxRetries, 1);
   assert.equal(cfgValid.llmMaxTokens, 8192);
   assert.equal(cfgValid.llmThinkingMode, 'disabled');
+  assert.equal(cfgValid.llmReasoningEffort, 'high');
 
   // Boundaries & edge valid
   const cfgMin = loadConfig({
@@ -114,6 +117,44 @@ test('LLM config: rejects invalid LLM runtime options and accepts valid values',
     () => loadConfig({ ...baseEnv, LLM_THINKING_MODE: 'invalid_thinking' }),
     /LLM_THINKING_MODE must be either "enabled" or "disabled"/
   );
+  assert.throws(
+    () => loadConfig({ ...baseEnv, LLM_REASONING_EFFORT: 'maximum' }),
+    /LLM_REASONING_EFFORT must be one of "low", "medium", or "high"/
+  );
+});
+
+test('OpenAICompatibleProvider: rejects a length-truncated response before parsing JSON', async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          choices: [
+            {
+              finish_reason: 'length',
+              message: { role: 'assistant', content: '{"greeting":"partial"}' }
+            }
+          ]
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      )) as any;
+
+    const provider = new OpenAICompatibleProvider({ apiKey: 'test-llm-key', maxRetries: 0 });
+    await assert.rejects(
+      () =>
+        provider.generateStructured({
+          systemPrompt: 'System',
+          userPrompt: 'User',
+          schema: Type.Object({ greeting: Type.String() })
+        }),
+      (err: unknown) =>
+        err instanceof ProviderError &&
+        err.code === 'AI_INVALID_OUTPUT' &&
+        err.message === 'LLM provider response was truncated by the token limit'
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
 test('OpenAICompatibleProvider: json_schema mode sends json_schema, strict, schema, max_tokens, and thinking if configured', async () => {
@@ -164,6 +205,37 @@ test('OpenAICompatibleProvider: json_schema mode sends json_schema, strict, sche
     assert.ok(capturedBody.response_format.json_schema.schema);
     assert.equal(capturedBody.max_tokens, 4096);
     assert.deepEqual(capturedBody.thinking, { type: 'disabled' });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('OpenAICompatibleProvider: sends configured reasoning effort to DeepSeek', async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    let capturedBody: Record<string, unknown> | undefined;
+    globalThis.fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+      capturedBody = JSON.parse(init?.body as string) as Record<string, unknown>;
+      return new Response(
+        JSON.stringify({
+          choices: [{ message: { role: 'assistant', content: '{"greeting":"hello"}' } }]
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }) as typeof fetch;
+
+    const provider = new OpenAICompatibleProvider({
+      apiKey: 'test-llm-key',
+      structuredOutputMode: 'json_object',
+      reasoningEffort: 'high'
+    });
+    await provider.generateStructured({
+      systemPrompt: 'System',
+      userPrompt: 'User',
+      schema: Type.Object({ greeting: Type.String() })
+    });
+
+    assert.equal(capturedBody?.reasoning_effort, 'high');
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -609,4 +681,3 @@ test('Prompt contract: generate-trip prompt specifies strict OUTPUT CONTRACT, sh
   assert.ok(TRIP_GENERATION_SYSTEM_PROMPT.includes('"budget":'));
   assert.ok(TRIP_GENERATION_SYSTEM_PROMPT.includes('"transportation":'));
 });
-

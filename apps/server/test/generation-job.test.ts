@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
+import { eq } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { signJwt } from '../src/modules/auth/jwt.js';
-import type { Database } from '../src/db/client.js';
+import { createDatabase, type Database } from '../src/db/client.js';
 import { JobRepository } from '../src/worker/job.repository.js';
 import { GenerationWorker } from '../src/worker/worker.js';
 import { TripService } from '../src/modules/trips/trip.service.js';
 import { AppError } from '../src/errors.js';
 import type { GenerationJob } from '../src/db/schema.js';
+import { generationJobs, trips, users } from '../src/db/schema.js';
 
 const JWT_SECRET = 'test_jwt_secret_32_characters_long!!';
 
@@ -707,4 +710,76 @@ test('GenerationWorker: maintains lock heartbeat during processJob and cleans up
     globalThis.setInterval = origSetInterval;
     globalThis.clearInterval = origClearInterval;
   }
+});
+
+const liveDbUrl = process.env.DATABASE_URL || process.env.TEST_DATABASE_URL;
+
+test('JobRepository: real PostgreSQL enforces active uniqueness, SKIP LOCKED and crash retry limit', { skip: !liveDbUrl }, async (t) => {
+  if (!liveDbUrl) return;
+
+  const { db, close } = createDatabase(liveDbUrl);
+  const userId = randomUUID();
+  const tripIds = [randomUUID(), randomUUID()];
+
+  t.after(async () => {
+    await db.delete(users).where(eq(users.id, userId));
+    await close();
+  });
+
+  await db.insert(users).values({ id: userId, openid: `jobs_${randomUUID()}` });
+  await db.insert(trips).values(tripIds.map((id) => ({
+    id,
+    userId,
+    destinationName: '成都市',
+    destinationAdcode: '510100',
+    destinationCityCode: '028',
+    destinationLatitude: 30.5728,
+    destinationLongitude: 104.0668,
+    startDate: '2026-09-10',
+    endDate: '2026-09-12',
+    peopleCount: 2,
+    preferences: ['culture'],
+    pace: 'normal',
+    transportPreference: 'public_transit'
+  })));
+
+  const repo = new JobRepository(db);
+  const duplicateResults = await Promise.allSettled([
+    repo.createJob({ tripId: tripIds[0], requestedBy: userId }),
+    repo.createJob({ tripId: tripIds[0], requestedBy: userId })
+  ]);
+  assert.equal(duplicateResults.filter((result) => result.status === 'fulfilled').length, 1);
+  const duplicateRejected = duplicateResults.find((result) => result.status === 'rejected');
+  assert.ok(duplicateRejected && duplicateRejected.status === 'rejected');
+  assert.equal(duplicateRejected.reason instanceof AppError, true);
+  assert.equal(duplicateRejected.reason.code, 'GENERATION_ALREADY_ACTIVE');
+
+  await repo.createJob({ tripId: tripIds[1], requestedBy: userId });
+  const claimed = await Promise.all([
+    repo.claimNextJob({ lockTimeoutSeconds: 1, maxAttempts: 2 }),
+    repo.claimNextJob({ lockTimeoutSeconds: 1, maxAttempts: 2 })
+  ]);
+  assert.ok(claimed[0]);
+  assert.ok(claimed[1]);
+  assert.notEqual(claimed[0].id, claimed[1].id);
+
+  const crashedJob = claimed[0];
+  await db.update(generationJobs).set({
+    lockedAt: new Date(Date.now() - 10_000)
+  }).where(eq(generationJobs.id, crashedJob.id));
+
+  const retried = await repo.claimNextJob({ lockTimeoutSeconds: 1, maxAttempts: 2 });
+  assert.ok(retried);
+  assert.equal(retried.id, crashedJob.id);
+  assert.equal(retried.attempts, 2);
+
+  await db.update(generationJobs).set({
+    lockedAt: new Date(Date.now() - 10_000)
+  }).where(eq(generationJobs.id, crashedJob.id));
+  assert.equal(await repo.claimNextJob({ lockTimeoutSeconds: 1, maxAttempts: 2 }), null);
+  assert.equal(await repo.recoverStaleJobs(1, 2), 1);
+
+  const failed = await repo.getJobById(crashedJob.id);
+  assert.equal(failed?.status, 'failed');
+  assert.equal(failed?.errorCode, 'GENERATION_TIMEOUT');
 });

@@ -236,7 +236,7 @@ export async function runReplaceItemWorkflow(
       type: itemToReplace.type,
       startTime: itemToReplace.startTime,
       endTime: itemToReplace.endTime,
-      address: itemToReplace.address,
+      address: itemToReplace.address ?? undefined,
       recommendationReason: itemToReplace.recommendationReason
     },
     previousItem: prevItem
@@ -244,7 +244,7 @@ export async function runReplaceItemWorkflow(
           name: prevItem.name,
           type: prevItem.type,
           endTime: prevItem.endTime,
-          address: prevItem.address
+          address: prevItem.address ?? undefined
         }
       : null,
     nextItem: nextItem
@@ -252,7 +252,7 @@ export async function runReplaceItemWorkflow(
           name: nextItem.name,
           type: nextItem.type,
           startTime: nextItem.startTime,
-          address: nextItem.address
+          address: nextItem.address ?? undefined
         }
       : null,
     weather: targetDayWeather,

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
+import { eq } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { signJwt } from '../src/modules/auth/jwt.js';
 import { AppError } from '../src/errors.js';
@@ -11,7 +13,8 @@ import {
 } from '../src/modules/trips/trip-version.repository.js';
 import { trips, tripVersions, tripDays, tripItems } from '../src/db/schema/trips.js';
 import type { TripPlan } from '@travel-miniapp/schemas';
-import type { Database } from '../src/db/client.js';
+import { createDatabase, type Database } from '../src/db/client.js';
+import { users } from '../src/db/schema/users.js';
 
 const JWT_SECRET = 'trip_version_test_jwt_secret_32_bytes_long!!';
 
@@ -510,4 +513,72 @@ test('TASK-051: HTTP API GET /trips/:id/versions and GET /trips/:id/versions/:ve
   const detailBody = JSON.parse(detailRes.body);
   assert.equal(detailBody.data.version, 1);
   assert.equal(detailBody.data.planSnapshot.destination.name, '成都市');
+});
+
+const liveDbUrl = process.env.DATABASE_URL || process.env.TEST_DATABASE_URL;
+
+test('TASK-051: real PostgreSQL concurrent CAS returns VERSION_CONFLICT', { skip: !liveDbUrl }, async (t) => {
+  if (!liveDbUrl) return;
+
+  const { db, close } = createDatabase(liveDbUrl);
+  const userId = randomUUID();
+  const tripId = randomUUID();
+
+  t.after(async () => {
+    await db.delete(users).where(eq(users.id, userId));
+    await close();
+  });
+
+  await db.insert(users).values({ id: userId, openid: `cas_${randomUUID()}` });
+  await db.insert(trips).values({
+    id: tripId,
+    userId,
+    destinationName: '成都市',
+    destinationAdcode: '510100',
+    destinationCityCode: '028',
+    destinationLatitude: 30.5728,
+    destinationLongitude: 104.0668,
+    startDate: '2026-09-10',
+    endDate: '2026-09-12',
+    peopleCount: 2,
+    preferences: ['culture'],
+    pace: 'normal',
+    transportPreference: 'public_transit',
+    status: 'ready',
+    currentVersion: 1
+  });
+  await db.insert(tripVersions).values({
+    tripId,
+    version: 1,
+    sourceVersion: null,
+    changeType: 'initial',
+    requestSnapshot: {},
+    planSnapshot: MOCK_PLAN_V1,
+    promptVersion: '2026-09-01.v1',
+    createdBy: userId
+  });
+
+  const results = await Promise.allSettled([
+    createTripVersionCasTransaction(db, {
+      tripId,
+      expectedCurrentVersion: 1,
+      plan: MOCK_PLAN_V2_REGEN_DAY1,
+      changeType: 'regenerate_day',
+      createdBy: userId
+    }),
+    createTripVersionCasTransaction(db, {
+      tripId,
+      expectedCurrentVersion: 1,
+      plan: MOCK_PLAN_V1,
+      changeType: 'adjust',
+      createdBy: userId
+    })
+  ]);
+
+  assert.equal(results.filter((result) => result.status === 'fulfilled').length, 1);
+  const rejected = results.find((result) => result.status === 'rejected');
+  assert.ok(rejected && rejected.status === 'rejected');
+  assert.equal(rejected.reason instanceof AppError, true);
+  assert.equal(rejected.reason.code, 'VERSION_CONFLICT');
+  assert.equal(rejected.reason.statusCode, 409);
 });

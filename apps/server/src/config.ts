@@ -1,4 +1,5 @@
 export type LLMStructuredOutputMode = 'json_schema' | 'json_object';
+export type LLMReasoningEffort = 'low' | 'medium' | 'high';
 
 export interface ServerConfig {
   host: string;
@@ -11,6 +12,7 @@ export interface ServerConfig {
   wechatAppSecret?: string;
   qweatherApiKey?: string;
   qweatherApiHost?: string;
+  qweatherForecastDays: 3 | 7 | 10 | 15 | 30;
   amapApiKey?: string;
   amapApiHost?: string;
   llmApiKey?: string;
@@ -21,6 +23,7 @@ export interface ServerConfig {
   llmMaxRetries?: number;
   llmMaxTokens?: number;
   llmThinkingMode?: 'enabled' | 'disabled';
+  llmReasoningEffort?: LLMReasoningEffort;
   rateLimitLoginMax?: number;
   rateLimitGenerateMax?: number;
   rateLimitPoiMax?: number;
@@ -63,6 +66,17 @@ function required(env: NodeJS.ProcessEnv, name: string): string {
   return value;
 }
 
+function optionalPositiveInteger(env: NodeJS.ProcessEnv, name: string): number | undefined {
+  const value = env[name];
+  if (value === undefined || value === '') return undefined;
+
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed < 1) {
+    throw new Error(`${name} must be a positive integer`);
+  }
+  return parsed;
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   const port = Number(required(env, 'PORT'));
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
@@ -93,6 +107,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     throw new Error('LLM_STRUCTURED_OUTPUT_MODE must be either "json_schema" or "json_object"');
   }
   const llmStructuredOutputMode = rawStructuredOutputMode as LLMStructuredOutputMode;
+
+  const qweatherForecastDays = Number(env.QWEATHER_FORECAST_DAYS ?? '30');
+  if (![3, 7, 10, 15, 30].includes(qweatherForecastDays)) {
+    throw new Error('QWEATHER_FORECAST_DAYS must be one of 3, 7, 10, 15, or 30');
+  }
 
   let llmTimeoutMs: number | undefined;
   if (env.LLM_TIMEOUT_MS !== undefined && env.LLM_TIMEOUT_MS !== '') {
@@ -129,6 +148,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     llmThinkingMode = env.LLM_THINKING_MODE;
   }
 
+  let llmReasoningEffort: LLMReasoningEffort | undefined;
+  if (env.LLM_REASONING_EFFORT !== undefined && env.LLM_REASONING_EFFORT !== '') {
+    if (!['low', 'medium', 'high'].includes(env.LLM_REASONING_EFFORT)) {
+      throw new Error('LLM_REASONING_EFFORT must be one of "low", "medium", or "high"');
+    }
+    llmReasoningEffort = env.LLM_REASONING_EFFORT as LLMReasoningEffort;
+  }
+
   return {
     host,
     port,
@@ -140,6 +167,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     wechatAppSecret: env.WECHAT_APP_SECRET,
     qweatherApiKey: env.QWEATHER_API_KEY,
     qweatherApiHost: env.QWEATHER_API_HOST,
+    qweatherForecastDays: qweatherForecastDays as ServerConfig['qweatherForecastDays'],
     amapApiKey: env.AMAP_API_KEY,
     amapApiHost: env.AMAP_API_HOST,
     llmApiKey: env.LLM_API_KEY || env.OPENAI_API_KEY,
@@ -150,11 +178,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     llmMaxRetries,
     llmMaxTokens,
     llmThinkingMode,
-    rateLimitLoginMax: env.RATE_LIMIT_LOGIN_MAX ? Number(env.RATE_LIMIT_LOGIN_MAX) : undefined,
-    rateLimitGenerateMax: env.RATE_LIMIT_GENERATE_MAX ? Number(env.RATE_LIMIT_GENERATE_MAX) : undefined,
-    rateLimitPoiMax: env.RATE_LIMIT_POI_MAX ? Number(env.RATE_LIMIT_POI_MAX) : undefined,
-    rateLimitWeatherMax: env.RATE_LIMIT_WEATHER_MAX ? Number(env.RATE_LIMIT_WEATHER_MAX) : undefined,
-    rateLimitGlobalMax: env.RATE_LIMIT_GLOBAL_MAX ? Number(env.RATE_LIMIT_GLOBAL_MAX) : undefined,
-    rateLimitWindowMs: env.RATE_LIMIT_WINDOW_MS ? Number(env.RATE_LIMIT_WINDOW_MS) : undefined
+    llmReasoningEffort,
+    rateLimitLoginMax: optionalPositiveInteger(env, 'RATE_LIMIT_LOGIN_MAX'),
+    rateLimitGenerateMax: optionalPositiveInteger(env, 'RATE_LIMIT_GENERATE_MAX'),
+    rateLimitPoiMax: optionalPositiveInteger(env, 'RATE_LIMIT_POI_MAX'),
+    rateLimitWeatherMax: optionalPositiveInteger(env, 'RATE_LIMIT_WEATHER_MAX'),
+    rateLimitGlobalMax: optionalPositiveInteger(env, 'RATE_LIMIT_GLOBAL_MAX'),
+    rateLimitWindowMs: optionalPositiveInteger(env, 'RATE_LIMIT_WINDOW_MS')
   };
 }

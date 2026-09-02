@@ -16,9 +16,9 @@ import { JobRepository } from './worker/job.repository.js';
 import { AiLogRepository } from './logging/ai-log.repository.js';
 import { GenerationWorker } from './worker/worker.js';
 import { WorkerLifecycleManager } from './worker/worker-lifecycle.js';
-import { TripService } from './modules/trips/trip.service.js';
 import { TripVersionService } from './modules/trips/trip-version.service.js';
 import { FavoriteService } from './modules/favorites/favorite.service.js';
+import { maskSensitiveData } from './logging/logger.js';
 
 async function main() {
   const config = loadConfig();
@@ -46,7 +46,8 @@ async function main() {
   const weatherProvider = config.qweatherApiKey
     ? new QWeatherProvider({
         apiKey: config.qweatherApiKey,
-        apiHost: config.qweatherApiHost
+        apiHost: config.qweatherApiHost,
+        forecastDays: config.qweatherForecastDays
       })
     : new StubWeatherProvider();
 
@@ -73,7 +74,8 @@ async function main() {
         timeoutMs: config.llmTimeoutMs,
         maxRetries: config.llmMaxRetries,
         maxTokens: config.llmMaxTokens,
-        thinkingMode: config.llmThinkingMode
+        thinkingMode: config.llmThinkingMode,
+        reasoningEffort: config.llmReasoningEffort
       })
     : undefined;
 
@@ -85,7 +87,6 @@ async function main() {
 
   const jobRepo = new JobRepository(database.db);
   const aiLogRepo = new AiLogRepository(database.db);
-  const tripService = new TripService(database.db);
   const tripVersionService = new TripVersionService(database.db);
   const favoriteService = new FavoriteService(database.db);
 
@@ -117,8 +118,24 @@ async function main() {
     {
       logger: {
         redact: {
-          paths: ['req.headers.authorization', 'req.body.code', 'data.token', 'data.shareToken'],
+          paths: [
+            'req.headers.authorization',
+            'req.body.code',
+            'req.query.shareToken',
+            'data.token',
+            'data.shareToken'
+          ],
           censor: '***'
+        },
+        serializers: {
+          req(request) {
+            return {
+              method: request.method,
+              url: maskSensitiveData(request.url),
+              remoteAddress: request.socket?.remoteAddress,
+              remotePort: request.socket?.remotePort
+            };
+          }
         }
       }
     },

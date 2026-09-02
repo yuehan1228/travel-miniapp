@@ -8,14 +8,14 @@ export type TripItemType = 'attraction' | 'food' | 'transport' | 'accommodation'
 export interface ValidatableTripItem {
   clientId?: string;
   type: TripItemType;
-  poiId?: string;
+  poiId?: string | null;
   name: string;
   startTime: string; // HH:mm
   endTime: string;   // HH:mm
   description?: string;
   recommendationReason?: string;
-  address?: string;
-  location?: GeoPoint;
+  address?: string | null;
+  location?: GeoPoint | null;
   businessHours?: string | null;
   businessHoursStatus?: 'verified' | 'unknown' | 'conflict';
   transportToNext?: RouteLeg | null;

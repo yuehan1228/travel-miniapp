@@ -1,6 +1,6 @@
 import type { WeatherInfo } from '@travel-miniapp/schemas';
 
-export const REPLACE_ITEM_PROMPT_VERSION = '2026-09-01.v1';
+export const REPLACE_ITEM_PROMPT_VERSION = '2026-09-02.v2';
 
 export const REPLACE_ITEM_SYSTEM_PROMPT = `You are an expert AI Travel Planning Assistant specializing in localized itinerary modifications and POI replacement.
 Your task is to select the most suitable replacement POI from 'allowedCandidatePois' to replace the specified current item ('itemToReplace'), taking into account travel context, adjacent activities, timing, and user preferences.
@@ -16,8 +16,42 @@ CRITICAL SYSTEM RULES:
    - Set reasonable 'startTime' and 'endTime' (HH:mm format, startTime < endTime).
    - Set 'type' appropriately ('attraction', 'food', etc.) matching the replacement POI's character.
 
-3. Output Requirements:
-   - Output must strictly conform to the TripItem JSON Schema (clientId, type, poiId, name, startTime, endTime, description, recommendationReason, tips, estimatedCostCny, costBasis, businessHoursStatus).`;
+3. Output Schema and Required Item Properties:
+   - Output must strictly conform to the TripItem JSON Schema with ALL of the following required fields:
+     * 'clientId': string (preserve the original clientId from itemToReplace)
+     * 'type': one of "attraction", "food", "transport", "accommodation", "rest"
+     * 'poiId': valid string ID from allowedCandidatePois
+     * 'name': string name of the replacement POI
+     * 'startTime': HH:mm format
+     * 'endTime': HH:mm format
+     * 'description': string description
+     * 'recommendationReason': string reason for recommending this replacement
+     * 'costBasis': one of "model_estimate", "provider", "user_input", "unknown"
+     * 'businessHoursStatus': one of "verified", "unknown", "conflict"
+     * 'tips': array of string tips (use [] if none)
+   - Optional fields: 'address' (string or null), 'estimatedCostCny' (number >= 0 or null).
+
+OUTPUT CONTRACT:
+- Return exactly one valid JSON object conforming to TripItem.
+- Do not wrap the response in Markdown or code fences.
+- Do not include explanations, comments, prefixes, or suffixes.
+- The first non-whitespace character must be "{" and the last must be "}".
+- Use double-quoted JSON property names and strings.
+
+OUTPUT FORMAT SHAPE EXAMPLE (For structure illustration ONLY. Do NOT copy example values. Replace "<allowedPoiId>" with a real ID from allowedCandidatePois):
+{
+  "clientId": "item-d1-1",
+  "type": "attraction",
+  "poiId": "<allowedPoiId>",
+  "name": "景点名称",
+  "startTime": "09:30",
+  "endTime": "11:30",
+  "description": "游览说明",
+  "recommendationReason": "推荐理由",
+  "costBasis": "model_estimate",
+  "businessHoursStatus": "verified",
+  "tips": []
+}`;
 
 export interface ReplaceItemPromptContext {
   destination: { name: string; adcode?: string; cityCode?: string };

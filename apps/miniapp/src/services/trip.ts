@@ -30,10 +30,32 @@ export async function createTripDraft(input: CreateTripInput): Promise<TripSumma
 
 export async function getTripDetail(tripId: string, shareToken?: string): Promise<TripDetail> {
   const qs = shareToken ? `?shareToken=${encodeURIComponent(shareToken)}` : '';
-  return request<TripDetail>({
+  const trip = await request<TripDetail>({
     url: `/trips/${encodeURIComponent(tripId)}${qs}`,
     method: 'GET'
   });
+
+  const needsWeatherRefresh =
+    trip.status === 'ready' &&
+    trip.isOwner !== false &&
+    typeof trip.currentVersion === 'number' &&
+    trip.currentVersion > 0 &&
+    Boolean(trip.planSnapshot?.weather?.some((weather) => weather.weatherType !== 'forecast'));
+
+  if (!needsWeatherRefresh) return trip;
+
+  try {
+    const refreshed = await refreshTripWeather(trip.id, {
+      expectedCurrentVersion: trip.currentVersion
+    });
+    return {
+      ...trip,
+      currentVersion: refreshed.version,
+      planSnapshot: refreshed.planSnapshot
+    };
+  } catch {
+    return trip;
+  }
 }
 
 export interface ListTripsParams {

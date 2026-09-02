@@ -67,12 +67,12 @@ export function buildApp(
   options: FastifyServerOptions = {},
   dependencies?: AppDependencies
 ) {
-  const app = Fastify(options);
+  const app = Fastify({ bodyLimit: 64 * 1024, ...options });
 
   app.addContentTypeParser(
     'application/json',
     { parseAs: 'string' },
-    (req, body, done) => {
+    (_req, body, done) => {
       if (!body || (typeof body === 'string' && body.trim() === '')) {
         done(null, undefined);
         return;
@@ -107,6 +107,13 @@ export function buildApp(
     if (fastifyError.validation) {
       return reply.status(400).send({
         error: { code: 'VALIDATION_ERROR', message: fastifyError.message ?? 'Validation failed' },
+        requestId: request.id
+      });
+    }
+
+    if (fastifyError.statusCode === 413) {
+      return reply.status(413).send({
+        error: { code: 'PAYLOAD_TOO_LARGE', message: 'Request body is too large' },
         requestId: request.id
       });
     }
