@@ -129,6 +129,20 @@ export async function runReplaceItemWorkflow(
   const targetDayWeather: WeatherInfo | null =
     baselinePlan.weather?.find((w) => w.date === targetDay.date) ?? null;
 
+  const destinationName = baselinePlan.destination?.name || trip.destinationName;
+  const destinationAdcode =
+    baselinePlan.destination?.adcode && baselinePlan.destination.adcode !== '000000'
+      ? baselinePlan.destination.adcode
+      : trip.destinationAdcode && trip.destinationAdcode !== '000000'
+        ? trip.destinationAdcode
+        : undefined;
+  const destinationCityCode =
+    baselinePlan.destination?.cityCode && baselinePlan.destination.cityCode !== '0000'
+      ? baselinePlan.destination.cityCode
+      : trip.destinationCityCode && trip.destinationCityCode !== '0000'
+        ? trip.destinationCityCode
+        : undefined;
+
   // 8. 检索候选 POI，并按同类偏好及周边空间距离排序
   const targetCategories: PoiCategory[] =
     itemToReplace.type === 'food'
@@ -138,8 +152,8 @@ export async function runReplaceItemWorkflow(
   const searchResults = await Promise.allSettled(
     targetCategories.map((category) =>
       mapProvider.searchPois({
-        destination: trip.destinationName,
-        adcode: trip.destinationAdcode || '000000',
+        destination: destinationName,
+        adcode: destinationAdcode,
         category,
         pageSize: 25
       })
@@ -160,16 +174,16 @@ export async function runReplaceItemWorkflow(
   let rawPois = Array.from(rawPoisMap.values());
   if (rawPois.length === 0) {
     rawPois = await mapProvider.searchPois({
-      destination: trip.destinationName,
-      adcode: trip.destinationAdcode || '000000',
+      destination: destinationName,
+      adcode: destinationAdcode,
       category: itemToReplace.type === 'food' ? 'food' : 'attraction',
       pageSize: 25
     });
   }
 
   const filteredPois = filterCandidatePois(rawPois, {
-    targetCityAdcode: trip.destinationAdcode || '000000',
-    targetCityName: trip.destinationName
+    targetCityAdcode: destinationAdcode,
+    targetCityName: destinationName
   }).filter((p) => {
     const id = p.id ?? p.providerPoiId;
     return !usedPoiIdsInTrip.has(id) && !usedPoiNamesInTrip.includes(p.name);
@@ -195,8 +209,8 @@ export async function runReplaceItemWorkflow(
     itemToReplace.location ??
     prevItem?.location ??
     nextItem?.location ?? {
-      latitude: trip.destinationLatitude,
-      longitude: trip.destinationLongitude
+      latitude: trip.destinationLatitude || baselinePlan.destination?.location?.latitude || 0,
+      longitude: trip.destinationLongitude || baselinePlan.destination?.location?.longitude || 0
     };
 
   const scoredCandidates = categorizedCandidates.map((poi) => {
@@ -224,9 +238,9 @@ export async function runReplaceItemWorkflow(
   // 9. 组装替换 Prompt 并请求 LLM
   const promptContext: ReplaceItemPromptContext = {
     destination: {
-      name: trip.destinationName,
-      adcode: trip.destinationAdcode,
-      cityCode: trip.destinationCityCode
+      name: destinationName,
+      adcode: destinationAdcode || '000000',
+      cityCode: destinationCityCode || '0000'
     },
     dayIndex: input.dayIndex,
     date: targetDay.date,

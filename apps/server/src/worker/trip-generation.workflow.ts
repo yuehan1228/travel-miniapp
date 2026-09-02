@@ -6,8 +6,9 @@ import type {
   TripPlan,
   WeatherInfo
 } from '@travel-miniapp/schemas';
+import { eq } from 'drizzle-orm';
 import type { DatabaseClient } from '../db/client.js';
-import type { Trip } from '../db/schema/trips.js';
+import { trips, type Trip } from '../db/schema/trips.js';
 import { AppError } from '../errors.js';
 import { findTripById } from '../modules/trips/trip.repository.js';
 import { saveTripVersionTransaction } from '../modules/trips/trip-version.repository.js';
@@ -141,6 +142,21 @@ export async function runTripGenerationWorkflow(
   }
 
   const destination: Destination = await mapProvider.normalizeDestination(trip.destinationName);
+
+  try {
+    await db
+      .update(trips)
+      .set({
+        destinationAdcode: destination.adcode,
+        destinationCityCode: destination.cityCode,
+        destinationLatitude: destination.location.latitude,
+        destinationLongitude: destination.location.longitude,
+        updatedAt: new Date()
+      })
+      .where(eq(trips.id, trip.id));
+  } catch {
+    // 忽略非关键元数据同步异常
+  }
 
   let weatherList: WeatherInfo[] = [];
   try {

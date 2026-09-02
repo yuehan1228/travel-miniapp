@@ -157,7 +157,7 @@ export class AMapProvider implements MapProvider {
       url.searchParams.set('keywords', trimmedKeyword);
     }
 
-    if (input.adcode) {
+    if (input.adcode && input.adcode !== '000000') {
       url.searchParams.set('city', input.adcode);
       url.searchParams.set('citylimit', 'true');
     } else if (input.destination) {

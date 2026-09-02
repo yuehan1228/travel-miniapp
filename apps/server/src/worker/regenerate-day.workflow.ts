@@ -130,13 +130,27 @@ export async function runRegenerateDayWorkflow(
   const targetDayWeather: WeatherInfo | null =
     baselinePlan.weather?.find((w) => w.date === targetDay.date) ?? null;
 
+  const destinationName = baselinePlan.destination?.name || trip.destinationName;
+  const destinationAdcode =
+    baselinePlan.destination?.adcode && baselinePlan.destination.adcode !== '000000'
+      ? baselinePlan.destination.adcode
+      : trip.destinationAdcode && trip.destinationAdcode !== '000000'
+        ? trip.destinationAdcode
+        : undefined;
+  const destinationCityCode =
+    baselinePlan.destination?.cityCode && baselinePlan.destination.cityCode !== '0000'
+      ? baselinePlan.destination.cityCode
+      : trip.destinationCityCode && trip.destinationCityCode !== '0000'
+        ? trip.destinationCityCode
+        : undefined;
+
   // 8. 检索候选 POI，排除其他日已使用的 POI
   const targetCategories: PoiCategory[] = ['attraction', 'museum', 'park', 'food', 'landmark'];
   const searchResults = await Promise.allSettled(
     targetCategories.map((category) =>
       mapProvider.searchPois({
-        destination: trip.destinationName,
-        adcode: trip.destinationAdcode || '000000',
+        destination: destinationName,
+        adcode: destinationAdcode,
         category,
         pageSize: 25
       })
@@ -157,16 +171,16 @@ export async function runRegenerateDayWorkflow(
   let rawPois = Array.from(rawPoisMap.values());
   if (rawPois.length === 0) {
     rawPois = await mapProvider.searchPois({
-      destination: trip.destinationName,
-      adcode: trip.destinationAdcode || '000000',
+      destination: destinationName,
+      adcode: destinationAdcode,
       category: 'attraction',
       pageSize: 25
     });
   }
 
   const filteredPois = filterCandidatePois(rawPois, {
-    targetCityAdcode: trip.destinationAdcode || '000000',
-    targetCityName: trip.destinationName
+    targetCityAdcode: destinationAdcode,
+    targetCityName: destinationName
   }).filter((p) => {
     const id = p.id ?? p.providerPoiId;
     return !usedPoiIdsInOtherDays.has(id) && !usedPoiNamesInOtherDays.includes(p.name);
@@ -177,9 +191,9 @@ export async function runRegenerateDayWorkflow(
   // 9. 组装单日重算 Prompt 并请求 LLM
   const promptContext: RegenerateDayPromptContext = {
     destination: {
-      name: trip.destinationName,
-      adcode: trip.destinationAdcode,
-      cityCode: trip.destinationCityCode
+      name: destinationName,
+      adcode: destinationAdcode || '000000',
+      cityCode: destinationCityCode || '0000'
     },
     dayIndex: input.dayIndex,
     date: targetDay.date,

@@ -64,8 +64,13 @@ export function filterCandidatePois(
       continue;
     }
 
-    // 2. 城市匹配（如果指定）
-    if (options.targetCityAdcode && poi.cityAdcode && poi.cityAdcode !== options.targetCityAdcode) {
+    // 2. 城市匹配（如果指定有效 adcode）
+    if (
+      options.targetCityAdcode &&
+      options.targetCityAdcode !== '000000' &&
+      poi.cityAdcode &&
+      poi.cityAdcode !== options.targetCityAdcode
+    ) {
       // 若前两位省份代码不同，直接剔除
       if (poi.cityAdcode.slice(0, 2) !== options.targetCityAdcode.slice(0, 2)) {
         continue;

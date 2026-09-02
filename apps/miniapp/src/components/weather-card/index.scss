@@ -34,7 +34,7 @@
   }
 
   &__condition {
-    font-size: 14px;
+    font-size: 15px;
     font-weight: 600;
     color: #262626;
   }
@@ -57,23 +57,52 @@
 
   .temp-display {
     &__val {
-      font-size: 18px;
+      font-size: 22px;
       font-weight: 700;
-      color: #262626;
+      color: #1890ff;
     }
   }
 
   .weather-metrics-grid {
     display: flex;
-    gap: 12px;
+    gap: 16px;
 
     .metric-item {
       display: flex;
       flex-direction: column;
       align-items: center;
 
-      &__label { font-size: 11px; color: #8c8c8c; }
-      &__val { font-size: 12px; color: #595959; font-weight: 500; }
+      &__label {
+        font-size: 11px;
+        color: #8c8c8c;
+        margin-bottom: 2px;
+      }
+      &__val {
+        font-size: 13px;
+        color: #262626;
+        font-weight: 600;
+      }
+    }
+  }
+
+  &__footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 8px;
+    padding-top: 6px;
+    border-top: 1px dashed rgba(0, 0, 0, 0.06);
+
+    .weather-source {
+      font-size: 10px;
+      color: #8c8c8c;
+    }
+
+    .weather-confidence-note {
+      font-size: 10px;
+      color: #8c8c8c;
     }
   }
 }
