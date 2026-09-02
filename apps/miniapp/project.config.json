@@ -4,7 +4,16 @@
   "appid": "touristappid",
   "compileType": "miniprogram",
   "setting": {
+    "urlCheck": false,
     "es6": true,
-    "minified": false
+    "enhance": true,
+    "postcss": true,
+    "minified": true,
+    "uglifyFileName": true,
+    "uploadWithSourceMap": false,
+    "ignoreUploadUnusedFiles": true,
+    "minifyWXSS": true,
+    "minifyWXML": true
   }
 }
+
