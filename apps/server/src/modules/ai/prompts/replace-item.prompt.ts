@@ -11,7 +11,8 @@ CRITICAL SYSTEM RULES:
    - Do NOT select any POI present in 'usedPoiNamesInTrip'.
    - NEVER invent or hallucinate fictitious POIs or names.
 
-2. Timing & Flow Consistency:
+2. Timing & Flow Consistency (En-route & Proximity):
+   - Choose a replacement POI that is geographically close or conveniently en route between 'previousItem' and 'nextItem' to prevent unnecessary detours or backtracking.
    - Ensure the new item fits smoothly between 'previousItem' and 'nextItem' within the scheduled day.
    - Set reasonable 'startTime' and 'endTime' (HH:mm format, startTime < endTime).
    - Set 'type' appropriately ('attraction', 'food', etc.) matching the replacement POI's character.

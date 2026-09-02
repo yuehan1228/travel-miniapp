@@ -680,4 +680,7 @@ test('Prompt contract: generate-trip prompt specifies strict OUTPUT CONTRACT, sh
   assert.ok(TRIP_GENERATION_SYSTEM_PROMPT.includes('"days":'));
   assert.ok(TRIP_GENERATION_SYSTEM_PROMPT.includes('"budget":'));
   assert.ok(TRIP_GENERATION_SYSTEM_PROMPT.includes('"transportation":'));
+  assert.ok(TRIP_GENERATION_SYSTEM_PROMPT.includes('Geographic Proximity & Route Optimization'));
+  assert.ok(TRIP_GENERATION_SYSTEM_PROMPT.includes('suggestedDayIndex'));
 });
+

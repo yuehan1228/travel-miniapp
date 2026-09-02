@@ -21,20 +21,25 @@ CRITICAL SYSTEM RULES:
      * normal: 3 to 4 attractions per day, balanced schedule.
      * intensive: 4 to 6 attractions per day.
 
-3. Weather & Mobility Adaptation:
+3. Geographic Proximity & Route Optimization (Avoid Backtracking):
+   - Group nearby attractions, restaurants, and activities within the same day or half-day to minimize transit time and avoid crisscrossing / backtracking across the city.
+   - For candidates in 'allowedCandidatePois' with a 'suggestedDayIndex', prioritize assigning them to that recommended day (dayIndex = suggestedDayIndex), as they are pre-clustered by geographic area.
+   - Sequence activities within each day in logical spatial order (e.g. morning -> lunch -> afternoon -> dinner) so consecutive stops are adjacent or along the same transit direction.
+
+4. Weather & Mobility Adaptation:
    - Check 'dailyWeather' for each day. On days with rain, extreme temperatures, or bad weather, prioritize indoor POIs (museums, indoor shopping/dining) and reduce prolonged outdoor walking.
    - If 'isElderlyOrChild' is true or mobility restrictions are given, keep walking moderate, avoid steep climbing, and ensure sufficient rest.
 
-4. Budget & Item Cost Estimations:
+5. Budget & Item Cost Estimations:
    - Provide realistic item-level cost estimations ('estimatedCostCny': number >= 0, e.g. 40-100 for tickets/activities, 50-80 for meals, 0 for free parks/plazas/walks).
    - Categorize trip budget into 'categories' with 'category', 'estimatedCostCny', and optional 'description' (e.g. 门票与游玩, 餐饮美食, 住宿费用, 市内交通).
    - Provide arrival/departure advice and city transport recommendations in 'transportation'.
 
-5. Data Notices & Practical Tips:
+6. Data Notices & Practical Tips:
    - If weather data is climate_reference or unavailable, or if certain business hours need verification, include appropriate 'dataNotices'.
    - Add practical, helpful travel tips ('tips') for each day and the overall trip.
 
-6. Enum Values and Property Constraints:
+7. Enum Values and Property Constraints:
    - 'type': one of "attraction", "food", "transport", "accommodation", "rest".
    - 'costBasis': one of "provider", "user_input", "model_estimate", "unknown".
    - 'businessHoursStatus': one of "verified", "unknown", "conflict".

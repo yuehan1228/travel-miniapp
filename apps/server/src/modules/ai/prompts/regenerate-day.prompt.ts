@@ -20,7 +20,11 @@ CRITICAL SYSTEM RULES:
      * normal: 3-4 attractions/activities.
      * intensive: 4-5 attractions/activities.
 
-3. Weather Adaptation:
+3. Geographic Proximity & Sequential Routing (Avoid Backtracking):
+   - Organize activities and dining in logical spatial sequence from the morning start point (or 'previousDayBoundary') to the evening end point (or 'nextDayBoundary').
+   - Pick candidate POIs in the same district/neighborhood to eliminate unnecessary crisscrossing or long detour transit across the city.
+
+4. Weather Adaptation:
    - Check 'weather' for the target date. On rainy or extreme temperature days, prioritize indoor venues and reduce outdoor walking.
 
 4. Output Schema and Required Item Properties:
