@@ -666,8 +666,8 @@ test('OpenAICompatibleProvider: error detail is sanitized, truncated <= 300 char
   }
 });
 
-test('Prompt contract: generate-trip prompt specifies strict OUTPUT CONTRACT, shape example, and version 2026-09-01.v3', () => {
-  assert.equal(GENERATION_PROMPT_VERSION, '2026-09-01.v3');
+test('Prompt contract: generate-trip prompt specifies strict OUTPUT CONTRACT, shape example, and version 2026-09-02.v4', () => {
+  assert.equal(GENERATION_PROMPT_VERSION, '2026-09-02.v4');
   assert.ok(TRIP_GENERATION_SYSTEM_PROMPT.includes('OUTPUT CONTRACT:'));
   assert.ok(TRIP_GENERATION_SYSTEM_PROMPT.includes('Return exactly one valid JSON object.'));
   assert.ok(TRIP_GENERATION_SYSTEM_PROMPT.includes('Do not wrap the response in Markdown or code fences.'));

@@ -89,10 +89,35 @@ export function hydrateTripPlanFacts(input: FactHydrationInput): FactHydrationRe
       let location = item.location;
       let businessHoursStatus = item.businessHoursStatus || 'unknown';
       let costBasis = item.costBasis || 'model_estimate';
-      const estimatedCostCny =
+      let estimatedCostCny =
         typeof item.estimatedCostCny === 'number' && item.estimatedCostCny >= 0
           ? item.estimatedCostCny
           : 0;
+
+      // 如果模型未给出估价或为 0，且属于餐饮或游玩项，填充合理的智能估算
+      if (estimatedCostCny === 0) {
+        if (item.type === 'food') {
+          estimatedCostCny = 60;
+          costBasis = 'model_estimate';
+        } else if (item.type === 'attraction') {
+          const nameTagText = `${item.name} ${(item.tips || []).join(' ')} ${item.description || ''}`;
+          if (
+            nameTagText.includes('门票') ||
+            nameTagText.includes('景区') ||
+            nameTagText.includes('馆') ||
+            nameTagText.includes('塔') ||
+            nameTagText.includes('寺') ||
+            nameTagText.includes('遗址')
+          ) {
+            if (nameTagText.includes('免费') || nameTagText.includes('开放式公园') || nameTagText.includes('广场')) {
+              estimatedCostCny = 0;
+            } else {
+              estimatedCostCny = 50;
+            }
+            costBasis = 'model_estimate';
+          }
+        }
+      }
 
       if (item.poiId) {
         const factualPoi = poiMap.get(item.poiId);
@@ -102,7 +127,7 @@ export function hydrateTripPlanFacts(input: FactHydrationInput): FactHydrationRe
           address = factualPoi.address;
           location = factualPoi.location;
           businessHoursStatus = factualPoi.businessHours ? 'verified' : 'unknown';
-          costBasis = item.estimatedCostCny ? 'model_estimate' : 'unknown';
+          costBasis = estimatedCostCny > 0 ? 'model_estimate' : 'unknown';
         } else {
           // 未知 POI ID
           unknownPoiIds.push(item.poiId);

@@ -600,7 +600,6 @@ export default function TripDetailPage() {
           {currentDay && (
             <>
               <View className="day-action-row">
-                <Text className="day-action-tip">版本 v{trip.currentVersion} · 局部微调与重算</Text>
                 <View className="day-action-group">
                   <View className="day-action-btn" onClick={handleOpenTripMap}>
                     <Text className="day-action-btn__icon">🗺️</Text>
@@ -625,6 +624,7 @@ export default function TripDetailPage() {
                     </>
                   )}
                 </View>
+                <Text className="day-action-tip">版本 v{trip.currentVersion} · 局部微调与重算</Text>
               </View>
               <DayTimeline
                 day={currentDay}

@@ -330,17 +330,27 @@
 
 .day-action-row {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
   margin-top: 4px;
-  margin-bottom: 8px;
+  margin-bottom: 12px;
   padding: 0 4px;
 }
 
+.day-action-group {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  width: 100%;
+}
+
 .day-action-tip {
-  font-size: 22px;
+  font-size: 20px;
   color: #94a3b8;
   font-weight: 500;
+  text-align: right;
 }
 
 .day-action-btn {
